@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Redactor test page</title>
+<!-- Development harness: runs content.js outside an extension, with a stand-in for the chrome.* APIs it uses.
+     Serve the extension folder over http and open dev/harness.html. window.chrome._send(msg) acts like the popup. -->
+<script>
+window.chrome = (() => {
+  const data = {};
+  const changeListeners = [], messageListeners = [];
+  const clone = v => v === undefined ? v : JSON.parse(JSON.stringify(v));
+  return {
+    storage: {
+      local: {
+        get: async keys => Object.fromEntries([].concat(keys).filter(k => data[k] !== undefined).map(k => [k, clone(data[k])])),
+        set: async obj => {
+          const changes = {};
+          for (const k in obj) { changes[k] = { oldValue: data[k], newValue: clone(obj[k]) }; data[k] = clone(obj[k]); }
+          changeListeners.forEach(f => f(changes, 'local'));
+        },
+      },
+      onChanged: { addListener: f => changeListeners.push(f) },
+    },
+    runtime: { onMessage: { addListener: f => messageListeners.push(f) } },
+    _send: msg => new Promise(res => { messageListeners.forEach(f => f(msg, {}, res)); setTimeout(res, 50); }),
+    _data: data,
+  };
+})();
+</script>
+<script src="../defaults.js"></script>
+<script src="../content.js"></script>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; display: flex; min-height: 100vh; }
+  aside { width: 220px; background: #1f2430; color: #fff; padding: 16px; }
+  aside li { margin: 8px 0; }
+  main { flex: 1; padding: 24px; }
+  table { border-collapse: collapse; margin: 16px 0; }
+  td, th { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+  pre { background: #f4f4f4; padding: 10px; }
+</style>
+</head>
+<body>
+<aside>
+  <h3>Customers</h3>
+  <ul class="customers">
+    <li class="customer">Acme Corp</li>
+    <li class="customer">Globex</li>
+    <li class="customer">Initech</li>
+  </ul>
+</aside>
+<main>
+  <h1 id="title">My Product Dashboard</h1>
+  <pre id="env">OPENAI_API_KEY=sk-proj-9f8a7b6c5d4e3f2a1b0c9d8e
+DATABASE_URL=postgres://admin:hunter2@db.internal:5432/prod
+github: ghp_abcdefghijklmnopqrstuvwxyz0123456789</pre>
+  <p>Contact <span id="contact">jane.doe@acme.com</span> or call 415-555-0134. Server 10.0.4.12.</p>
+  <p>Card on file: 4242 4242 4242 4242 (not a secret: order 1234 5678 9012 3456)</p>
+  <input id="field" value="token=abcd1234efgh" style="width:300px">
+  <table class="users">
+    <thead><tr><th>Name</th><th>Email</th><th>Plan</th></tr></thead>
+    <tbody>
+      <tr class="row"><td class="name">Ana</td><td class="email">ana@globex.com</td><td>Pro</td></tr>
+      <tr class="row"><td class="name">Ben</td><td class="email">ben@initech.com</td><td>Team</td></tr>
+      <tr class="row"><td class="name">Cy</td><td class="email">cy@hooli.com</td><td>Free</td></tr>
+    </tbody>
+  </table>
+  <button id="add" onclick="addRow()">Add row</button>
+  <p id="live">Live: waiting</p>
+</main>
+<script>
+  function addRow() {
+    const tr = document.createElement('tr');
+    tr.className = 'row';
+    tr.innerHTML = '<td class="name">Dee</td><td class="email">dee@umbrella.com</td><td>Pro</td>';
+    document.querySelector('.users tbody').append(tr);
+  }
+</script>
+</body>
+</html>

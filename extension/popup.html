@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Share Redactor</title>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f5f6f8; --line: #e3e5ea; --text: #16181d; --muted: #6b7180;
+    --accent: #e5484d; --accent-text: #fff; --ok: #1f9d55;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181d; --panel: #1f2228; --line: #2e323a; --text: #e9eaee; --muted: #9298a5; --ok: #3ecf7d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 340px; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 14px; margin: 0; flex: 1; }
+  .host { color: var(--muted); font-size: 12px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .grow { flex: 1; }
+  button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: transparent; padding: 4px 10px; }
+  .seg button.on { background: var(--text); color: var(--bg); }
+  #status { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  #status.warn { color: var(--accent); }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow: auto; }
+  li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  li code { flex: 1; font: 11px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .count { color: var(--muted); font-size: 11px; min-width: 18px; text-align: right; }
+  li .count.zero { color: var(--accent); }
+  li button { padding: 2px 6px; font-size: 11px; }
+  .empty { color: var(--muted); font-size: 12px; }
+  label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; }
+  textarea { width: 100%; min-height: 54px; resize: vertical; font: 12px ui-monospace, monospace; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+  .note { color: var(--muted); font-size: 11px; margin: 6px 0 0; }
+  kbd { font: 11px ui-monospace, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  a { color: inherit; }
+  .switch { position: relative; width: 32px; height: 18px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: var(--line); border-radius: 9px; cursor: pointer; transition: .15s; }
+  .switch span::before { content: ""; position: absolute; width: 14px; height: 14px; left: 2px; top: 2px; background: #fff; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::before { transform: translateX(14px); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Share Redactor</h1>
+  <span class="host" id="host"></span>
+  <label class="switch" title="Redact on this site"><input type="checkbox" id="siteOn"><span></span></label>
+</header>
+
+<section>
+  <div class="row">
+    <button class="primary grow" id="pick">Pick elements to hide</button>
+    <button id="curtain" title="Black out the whole page">Curtain</button>
+  </div>
+  <div id="status"></div>
+</section>
+
+<section>
+  <h2>Hidden on this site</h2>
+  <ul id="rules"></ul>
+  <div class="row" style="margin-top:8px">
+    <span class="grow">New picks</span>
+    <div class="seg" id="style"><button data-v="blur">Blur</button><button data-v="solid">Solid</button></div>
+  </div>
+  <div class="row">
+    <span class="grow">Blur strength</span>
+    <div class="seg" id="strength"><button data-v="light">Light</button><button data-v="medium">Medium</button><button data-v="strong">Strong</button></div>
+  </div>
+</section>
+
+<section>
+  <h2>Auto-hide text on every site</h2>
+  <div class="checks">
+    <label class="check"><input type="checkbox" data-p="keys"> API keys &amp; tokens</label>
+    <label class="check"><input type="checkbox" data-p="email"> Emails</label>
+    <label class="check"><input type="checkbox" data-p="cards"> Card numbers</label>
+    <label class="check"><input type="checkbox" data-p="phone"> Phone numbers</label>
+    <label class="check"><input type="checkbox" data-p="ip"> IP addresses</label>
+  </div>
+  <textarea id="keywords" placeholder="Custom words, one per line&#10;Acme Corp&#10;/project-[a-z]+/i"></textarea>
+  <p class="note">Matching text is always blacked out, not blurred.</p>
+</section>
+
+<section>
+  <div class="row">
+    <label class="switch"><input type="checkbox" id="enabled"><span></span></label>
+    <span class="grow">Redactor on (all sites)</span>
+  </div>
+  <p class="note"><kbd>⌥⇧R</kbd> pick elements · <kbd>⌥⇧B</kbd> curtain · <a href="#" id="shortcuts">change shortcuts</a></p>
+</section>
+
+<script src="defaults.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
