@@ -22,7 +22,7 @@ const SR_AI_SCHEMA = {
   required: ['hide'],
 };
 
-let srAiBase = null;   // one session holds the instructions; each request uses a fresh copy of it
+let srAiBase = null;   // promise of the session that holds the instructions; each request uses a fresh copy
 
 // 'unsupported' (Chrome too old), 'unavailable' (this computer can't run it),
 // 'downloadable', 'downloading' or 'available'.
@@ -32,14 +32,22 @@ async function SR_aiStatus() {
 }
 
 // Must start from a click when the model still has to be downloaded.
-async function SR_aiSession(onProgress) {
-  if (srAiBase) return srAiBase;
-  srAiBase = await LanguageModel.create({
+// Callers share one start, so the model is never loaded twice.
+function SR_aiSession(onProgress) {
+  srAiBase ??= LanguageModel.create({
     ...SR_AI_LANG,
     initialPrompts: [{ role: 'system', content: SR_AI_SYSTEM }],
     monitor(m) { m.addEventListener('downloadprogress', e => onProgress?.(e.loaded)); },
-  });
+  }).catch(err => { srAiBase = null; throw err; });
   return srAiBase;
+}
+
+// The model often drops the currency sign ("1.2M" for "$1.2M"). Hide the sign too, so the
+// viewer doesn't see "$███" and know it's money.
+function SR_aiWiden(text, w) {
+  const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = text.match(new RegExp(`[$€£¥₹]\\s?${esc}`));
+  return m ? m[0] : w;
 }
 
 // Returns the sensitive words found in text, longest first. Only words that really appear
@@ -55,7 +63,9 @@ async function SR_aiFind(text, extra = '') {
     const seen = new Set();
     return list
       .map(w => String(w).trim())
-      .filter(w => w.length > 1 && text.includes(w) && !seen.has(w) && seen.add(w))
+      .filter(w => w.length > 1 && text.includes(w))
+      .map(w => SR_aiWiden(text, w))
+      .filter(w => !seen.has(w) && seen.add(w))
       .sort((a, b) => b.length - a.length);
   } finally {
     session.destroy();

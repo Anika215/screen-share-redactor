@@ -127,7 +127,20 @@ const AI_TEXT = {
   downloading: ['Chrome is downloading the AI model. You can close this popup; it keeps going.', null],
   available: ['Ready. Text never leaves this computer.', 'Find sensitive words'],
 };
-let aiPoll;
+let aiPoll, aiWarm = null, aiWarmMs = null;
+
+// Loading the model into memory is the slow part of the first request, so start it as soon
+// as the popup opens instead of waiting for a click.
+function aiWarmUp() {
+  if (aiWarm) return aiWarm;
+  const t0 = performance.now();
+  $('#aiStatus').textContent = 'Loading the AI model…';
+  aiWarm = SR_aiSession().then(() => {
+    aiWarmMs = performance.now() - t0;
+    $('#aiStatus').textContent = AI_TEXT.available[0];
+  }, err => { aiWarm = null; throw err; });
+  return aiWarm;
+}
 
 async function aiRefresh() {
   const status = await SR_aiStatus();
@@ -138,10 +151,11 @@ async function aiRefresh() {
   $('#aiSample').hidden = status !== 'available';
   clearTimeout(aiPoll);
   if (status === 'downloading') aiPoll = setTimeout(aiRefresh, 2000);
+  if (status === 'available') aiWarmUp().catch(() => {});
   return status;
 }
 
-function showFound(text, words, ms) {
+function showFound(text, words, ms, startMs) {
   const box = $('#aiResult');
   box.replaceChildren();
   const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -152,9 +166,9 @@ function showFound(text, words, ms) {
   });
   const meta = document.createElement('div');
   meta.className = 'meta';
-  meta.textContent = words.length
-    ? `Hid ${words.length}: ${words.join(', ')} · ${(ms / 1000).toFixed(1)} s`
-    : `Found nothing to hide · ${(ms / 1000).toFixed(1)} s`;
+  const sec = n => (n / 1000).toFixed(1) + ' s';
+  meta.textContent = (words.length ? `Hid ${words.length}: ${words.join(', ')}` : 'Found nothing to hide') +
+    ` · found in ${sec(ms)}` + (startMs ? ` (plus ${sec(startMs)} loading the model)` : '');
   box.append(meta);
   box.hidden = false;
 }
@@ -171,9 +185,14 @@ $('#aiBtn').onclick = async () => {
     } else if (status === 'available') {
       btn.textContent = 'Looking…';
       const text = $('#aiSample').value;
+      // Count model loading separately, once: it only happens the first time.
+      const waited = aiWarmMs === null;
+      await aiWarmUp();
+      const startMs = waited ? aiWarmMs : 0;
+      aiWarmMs = 0;
       const t0 = performance.now();
       const words = await SR_aiFind(text, settings.keywords.replace(/\n+/g, ', '));
-      showFound(text, words, performance.now() - t0);
+      showFound(text, words, performance.now() - t0, startMs);
       btn.textContent = 'Find sensitive words';
     }
   } catch (err) {
