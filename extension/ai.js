@@ -13,7 +13,7 @@ const SR_AI_LANG = {
 };
 
 // Bump when the instructions change, so answers cached under the old ones aren't reused.
-const SR_AI_VERSION = 4;
+const SR_AI_VERSION = 5;
 
 const SR_AI_GOAL = `Someone is showing a website on a shared screen to demo the product or its features.
 The product itself must stay visible: its layout, menus, buttons, tabs, headings, field labels,
@@ -56,34 +56,34 @@ const SR_PLAN_SCHEMA = {
 };
 
 // ---------- step 2: find ----------
+// The model copies out the text to hide rather than giving line numbers: small models
+// miscount lines, but copying text is easy to check against the page.
 const SR_FIND_SYSTEM = `${SR_AI_GOAL}
 
-You get what the page is, what to hide on it, and its text as numbered lines. Follow the
-"Hide" instruction exactly, nothing more:
-- lines: numbers of lines whose whole text is private (for example the text of a message).
-- words: names or phrases to hide inside lines that otherwise stay visible. Copy them exactly.
+You get what the page is, what to hide on it, and its text, one line per row. Follow the
+"Hide" instruction exactly, nothing more.
+- hide: the text to hide, copied exactly from the lines. Copy a whole line when all of it is
+  private (a message, a key fingerprint, a name on its own). Copy only the private part when
+  the rest of the line must stay visible (a name inside a sentence).
 Never hide menus, buttons, headings, labels, the site's own name or anything the instruction
-says to keep. A word you return is hidden everywhere on the page, so never return a word that
-also appears in text that must stay visible.`;
+says to keep. Text you return is hidden everywhere on the page, so never return text that also
+appears in text that must stay visible.`;
 
 const SR_FIND_EXAMPLES = [
-  { role: 'user', content: 'Page: private messages\nHide: Hide the names of people in conversations and the full text of every message. Keep the menus and buttons.\n\nLines:\n1: Messaging\n2: Sara Ahmed\n3: Sara: Can you send me the contract by Friday?\n4: You: Sure, I will share it tomorrow.\n5: Write a message…\n6: Send' },
-  { role: 'assistant', content: '{"lines":[3,4],"words":["Sara Ahmed","Sara"]}' },
-  { role: 'user', content: 'Page: notifications\nHide: Hide the names of people. Keep company names, job titles and the notification text.\n\nLines:\n1: Notifications\n2: Priya Nair\'s connection is hiring for a Product Manager at Stripe. Explore jobs in your network.\n3: Tom Lee viewed your profile.' },
-  { role: 'assistant', content: '{"lines":[],"words":["Priya Nair","Tom Lee"]}' },
-  { role: 'user', content: 'Page: CRM list of customer accounts\nHide: Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.\n\nLines:\n1: Accounts\n2: Northwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\n3: New account' },
-  { role: 'assistant', content: '{"lines":[],"words":["Northwind Traders","$48,000","Dana Lee"]}' },
-  { role: 'user', content: 'Page: GitHub account settings: SSH keys\nHide: Hide the account owner\'s name and username, the names given to keys, and key fingerprints. Keep the site name GitHub, menus, headings, buttons, dates and help text.\n\nLines:\n1: SSH keys\n2: Jordan Rivera (jrivera-dev)\n3: Your personal account\n4: Work laptop\n5: SHA256:3fQk9LmZpX2vR8sTt1YwQ0aBcD4eF6gH7iJ8kL9mN0o\n6: Added on Feb 2, 2026\n7: Check out our guide to connecting to GitHub using SSH keys\n8: Delete' },
-  { role: 'assistant', content: '{"lines":[2,4,5],"words":[]}' },
+  { role: 'user', content: 'Page: private messages\nHide: Hide the names of people in conversations and the full text of every message. Keep the menus and buttons.\n\nLines:\nMessaging\nSara Ahmed\nSara: Can you send me the contract by Friday?\nYou: Sure, I will share it tomorrow.\nWrite a message…\nSend' },
+  { role: 'assistant', content: '{"hide":["Sara Ahmed","Sara: Can you send me the contract by Friday?","You: Sure, I will share it tomorrow."]}' },
+  { role: 'user', content: 'Page: notifications\nHide: Hide the names of people. Keep company names, job titles and the notification text.\n\nLines:\nNotifications\nPriya Nair\'s connection is hiring for a Product Manager at Stripe. Explore jobs in your network.\nTom Lee viewed your profile.' },
+  { role: 'assistant', content: '{"hide":["Priya Nair","Tom Lee"]}' },
+  { role: 'user', content: 'Page: CRM list of customer accounts\nHide: Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.\n\nLines:\nAccounts\nNorthwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\nNew account' },
+  { role: 'assistant', content: '{"hide":["Northwind Traders","$48,000","Dana Lee"]}' },
+  { role: 'user', content: 'Page: GitHub account settings: SSH keys\nHide: Hide the account owner\'s name and username, the names given to keys, and key fingerprints. Keep the site name GitHub, menus, headings, buttons, dates and help text.\n\nLines:\nSSH keys\nJordan Rivera (jrivera-dev)\nYour personal account\nPublic profile\nWork laptop\nSHA256:3fQk9LmZpX2vR8sTt1YwQ0aBcD4eF6gH7iJ8kL9mN0o\nAdded on Feb 2, 2026\nCheck out our guide to connecting to GitHub using SSH keys\nDelete' },
+  { role: 'assistant', content: '{"hide":["Jordan Rivera (jrivera-dev)","Work laptop","SHA256:3fQk9LmZpX2vR8sTt1YwQ0aBcD4eF6gH7iJ8kL9mN0o"]}' },
 ];
 
 const SR_FIND_SCHEMA = {
   type: 'object',
-  properties: {
-    lines: { type: 'array', items: { type: 'integer' } },
-    words: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['lines', 'words'],
+  properties: { hide: { type: 'array', items: { type: 'string' } } },
+  required: ['hide'],
 };
 
 // ---------- model ----------
@@ -142,18 +142,21 @@ function SR_aiWiden(text, w) {
   return m ? m[0] : w;
 }
 
-// Returns { lines: indexes into `lines` to hide whole, words: [...] }. Only words that really
-// appear in the text are kept, since a small model can make things up.
+// Returns { lines: indexes into `lines` to hide whole, words: [...] }. Text the model returns
+// that is a whole line hides that line; short text (a name, a key's label) is also hidden
+// wherever else it appears. Only text that really appears is kept, since a small model can
+// make things up (or copy names from its examples).
 async function SR_aiFind({ lines, plan }) {
   const prompt = `Page: ${plan.page || 'web page'}\nHide: ${plan.hide}` +
-    '\n\nLines:\n' + lines.map((l, i) => `${i + 1}: ${l}`).join('\n');
+    '\n\nLines:\n' + lines.join('\n');
   const r = await SR_aiAsk('find', prompt, SR_FIND_SCHEMA);
   const text = lines.join('\n');
-  const idx = [...new Set((r.lines || []).map(n => Math.round(n) - 1))].filter(i => i >= 0 && i < lines.length);
+  const lineIndex = new Map(lines.map((l, i) => [l.trim(), i]));
+  const found = (r.hide || []).map(w => String(w).trim()).filter(w => w.length > 1);
+  const idx = [...new Set(found.filter(w => lineIndex.has(w)).map(w => lineIndex.get(w)))];
   const seen = new Set();
-  const words = (r.words || [])
-    .map(w => String(w).trim())
-    .filter(w => w.length > 1 && text.includes(w))
+  const words = found
+    .filter(w => w.length <= 40 && text.includes(w))
     .map(w => SR_aiWiden(text, w))
     .filter(w => !seen.has(w) && seen.add(w))
     .sort((a, b) => b.length - a.length);

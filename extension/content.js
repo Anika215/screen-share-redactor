@@ -197,6 +197,8 @@
   const pendingHl = highlight ? new Highlight() : null;
   if (pendingHl) { pendingHl.priority = 999; CSS.highlights.set(PENDING_NAME, pendingHl); }
   const PIECE_CHARS = 1500;
+  const PIECE_LINES = 25;   // more lines than this and the small model starts missing things
+  const CONTROL_SEL = 'button, [role=button], [role=tab], [role=menuitem], nav a, [role=navigation] a';
   const aiWords = new Set();
   const hiddenTexts = new Set();     // text of blocks to hide whole
   const aiSent = new Set();          // block text already sent, so it's never sent twice
@@ -414,12 +416,16 @@
       else ready.push([b, text]);
     }
     if (!ready.length) return;
-    const visible = ready.filter(([b]) => onScreen(b));
-    const order = visible.concat(ready.filter(x => !visible.includes(x)));
+    // Text on screen goes first, then text further down the page, then text that isn't shown
+    // at all (closed menus, dialogs, shortcut lists). A piece never mixes them: hidden
+    // clutter drowns out what's private and a small model then misses it.
+    const rendered = b => b.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true;
+    const order = [ready.filter(([b]) => onScreen(b)), ready.filter(([b]) => rendered(b)), ready]
+      .find(group => group.length);
     const piece = [];
     let len = 0;
     for (const x of order) {
-      if (piece.length && len + x[1].length > PIECE_CHARS) break;
+      if (piece.length && (len + x[1].length > PIECE_CHARS || piece.length >= PIECE_LINES)) break;
       piece.push(x);
       len += x[1].length + 1;
     }
@@ -440,8 +446,14 @@
     aiError = '';
     aiDone++;
     let changed = false;
-    for (const i of res.result.lines || []) if (piece[i] && !hiddenTexts.has(piece[i][1])) { hiddenTexts.add(piece[i][1]); changed = true; }
-    for (const w of res.result.words || []) if (!aiWords.has(w) && !isSiteName(w)) { aiWords.add(w); changed = true; }
+    // Buttons, tabs and menu links are the product: never hide them, whatever the AI says.
+    const controls = new Set(piece.filter(([b]) => b.closest(CONTROL_SEL)).map(([, text]) => text));
+    for (const i of res.result.lines || []) {
+      if (piece[i] && !controls.has(piece[i][1]) && !hiddenTexts.has(piece[i][1])) { hiddenTexts.add(piece[i][1]); changed = true; }
+    }
+    for (const w of res.result.words || []) {
+      if (!aiWords.has(w) && !isSiteName(w) && !controls.has(w)) { aiWords.add(w); changed = true; }
+    }
     if (changed) rescan();   // hide what was found everywhere before uncovering
     piece.forEach(([b]) => unpendBlock(b));
     aiPump();
