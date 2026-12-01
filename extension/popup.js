@@ -28,6 +28,7 @@ function render(status) {
   list.replaceChildren();
   const rules = siteData().rules;
   $('#clearAll').hidden = !rules.length;
+  $('#clearEverywhere').hidden = !ruleCount();
   if (!rules.length) {
     const li = document.createElement('li');
     li.className = 'empty';
@@ -94,22 +95,30 @@ $('#keywords').oninput = e => {
   clearTimeout(kwTimer);
   kwTimer = setTimeout(() => { settings.keywords = e.target.value; saveSettings().then(refresh); }, 300);
 };
-// Clear all takes two clicks so one stray click can't wipe the list.
-let clearTimer;
-$('#clearAll').onclick = e => {
-  const b = e.currentTarget;
-  if (!b.classList.contains('danger')) {
-    b.classList.add('danger');
-    b.textContent = `Clear ${siteData().rules.length}?`;
-    clearTimer = setTimeout(() => { b.classList.remove('danger'); b.textContent = 'Clear all'; }, 3000);
-    return;
-  }
-  clearTimeout(clearTimer);
-  b.classList.remove('danger');
-  b.textContent = 'Clear all';
+// Clear buttons take two clicks so one stray click can't wipe the list.
+function twoClick(btn, label, armedLabel, action) {
+  let timer;
+  const reset = () => { clearTimeout(timer); btn.classList.remove('danger'); btn.textContent = label; };
+  btn.onclick = () => {
+    if (!btn.classList.contains('danger')) {
+      btn.classList.add('danger');
+      btn.textContent = armedLabel();
+      timer = setTimeout(reset, 3000);
+      return;
+    }
+    reset();
+    action();
+  };
+}
+const ruleCount = () => Object.values(sites).reduce((n, s) => n + (s.rules?.length || 0), 0);
+twoClick($('#clearAll'), 'Clear all', () => `Clear ${siteData().rules.length}?`, () => {
   siteData().rules = [];
   saveSites().then(refresh);
-};
+});
+twoClick($('#clearEverywhere'), 'Clear all sites', () => `Clear ${ruleCount()} everywhere?`, () => {
+  Object.values(sites).forEach(s => { s.rules = []; });
+  saveSites().then(refresh);
+});
 $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); };
 
 (async () => {

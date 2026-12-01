@@ -16,7 +16,7 @@ Tabs that were already open start working the first time you use the extension o
 
 ### Use
 
-- **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site. To show everything on a site again, click **Clear all** in the popup, then click it again to confirm.
+- **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site. To show everything on a site again, click **Clear all** in the popup, then click it again to confirm. **Clear all sites** at the bottom of the popup does the same for every site.
 - **Hide text automatically:** API keys and tokens, emails and card numbers are blacked out on every site by default. Phone numbers, IP addresses and your own words or `/regexes/` can be turned on in the popup.
 - **Blur or solid:** each hidden element can be blurred (light, medium or strong) or solid black. Matching text is always solid black.
 - **Curtain:** ⌥B blacks out the whole page right away. Press it again to lift it.

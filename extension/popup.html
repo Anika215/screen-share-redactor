@@ -38,7 +38,7 @@
   li button { padding: 2px 6px; font-size: 11px; }
   .row.head { margin: 0 0 8px; }
   .row.head h2 { margin: 0; }
-  button.small { padding: 2px 8px; font-size: 11px; }
+  button.small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
   button.danger { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .empty { color: var(--muted); font-size: 12px; }
   label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
@@ -103,6 +103,7 @@
   <div class="row">
     <label class="switch"><input type="checkbox" id="enabled"><span></span></label>
     <span class="grow">Redactor on (all sites)</span>
+    <button id="clearEverywhere" class="small" hidden>Clear all sites</button>
   </div>
   <p class="note"><kbd>⌥R</kbd> pick elements · <kbd>⌥B</kbd> curtain · <a href="#" id="shortcuts">change shortcuts</a></p>
 </section>
