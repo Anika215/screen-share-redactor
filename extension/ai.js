@@ -1,6 +1,6 @@
 // Smart hide: finds names and sensitive words with Chrome's on-device model (Gemini Nano,
 // through the Prompt API). Nothing leaves the computer and no API key is needed.
-// Runs in extension pages only (the popup for now), never inside websites.
+// Runs in the extension's own pages and background, never inside websites.
 
 const SR_AI_LANG = {
   expectedInputs: [{ type: 'text', languages: ['en'] }],
@@ -70,4 +70,12 @@ async function SR_aiFind(text, extra = '') {
   } finally {
     session.destroy();
   }
+}
+
+// For the background: fails with a clear message instead of trying to download the model,
+// which only works after a click in the popup.
+async function SR_aiFindReady(text, extra) {
+  const status = await SR_aiStatus();
+  if (status !== 'available') throw new Error(`AI model not ready (${status})`);
+  return SR_aiFind(text, extra);
 }

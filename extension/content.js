@@ -5,6 +5,8 @@
 //  - Element rules: CSS selectors you picked, blurred or blacked out with an injected stylesheet.
 //  - Text patterns: emails, API keys and so on, blacked out with the CSS Custom Highlight API,
 //    which paints over text ranges without touching the page's DOM (so React and friends don't break).
+//  - Smart hide: Chrome's on-device AI reads the page text and returns names and sensitive words,
+//    which are then blacked out like the patterns above, everywhere they appear on the page.
 
 (() => {
   if (window.__shareRedactor) return;
@@ -13,6 +15,7 @@
   const IS_TOP = window === window.top;
   const HOST = SR_siteKey(location);
   const HL_NAME = 'share-redactor';
+  const PENDING_NAME = 'share-redactor-pending';
   const UI_ID = 'share-redactor-ui';
   const CURTAIN_ID = 'share-redactor-curtain';
   const MATCH_ATTR = 'data-share-redactor-match';
@@ -79,6 +82,7 @@
     const px = BLUR_PX[settings.strength] || BLUR_PX.medium;
     let css =
       `::highlight(${HL_NAME}){color:#000 !important;background-color:#000 !important;text-shadow:none !important;text-decoration:none !important}\n` +
+      `::highlight(${PENDING_NAME}){color:transparent !important;background-color:rgba(128,128,128,.35) !important;text-shadow:none !important}\n` +
       `[${MATCH_ATTR}]{color:transparent !important;-webkit-text-fill-color:transparent !important;background:#000 !important;text-shadow:none !important}\n`;
     for (const r of site.rules) {
       if (!validSelector(r.selector)) continue;
@@ -100,6 +104,11 @@
     for (const [name, on] of Object.entries(settings.patterns)) {
       if (!on || !PATTERNS[name]) continue;
       for (const p of PATTERNS[name]) matchers.push(p instanceof RegExp ? { re: p } : p);
+    }
+    if (aiWords.size) {
+      const words = [...aiWords].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+      // Whole words only, so a name like "Ana" doesn't black out part of "Banana".
+      matchers.push({ re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{N}])`, 'gu') });
     }
     for (const line of (settings.keywords || '').split('\n').map(l => l.trim()).filter(Boolean)) {
       const m = line.match(/^\/(.+)\/([a-z]*)$/);
@@ -124,9 +133,11 @@
   function scanText(node) {
     const old = nodeRanges.get(node);
     if (old) { old.forEach(r => highlight.delete(r)); nodeRanges.delete(node); }
-    if (!highlight || !matchers.length || !node.isConnected || node.data.length < 4) return;
+    if (!highlight || !node.isConnected) return;
     const p = node.parentElement;
     if (!p || SKIP_TAGS.has(p.localName) || p.closest('#' + UI_ID)) return;
+    if (smartOn()) aiConsider(node);
+    if (!matchers.length || node.data.length < 2) return;
     const ranges = [];
     for (const [start, end] of matchesIn(node.data)) {
       const r = new Range();
@@ -172,13 +183,19 @@
   document.addEventListener('input', e => { if (e.target.matches?.(INPUTS)) checkInput(e.target); }, true);
   setInterval(pruneDetached, 5000);
 
-  function apply() {
-    mountStyle();
-    style.textContent = buildCss();
+  function rescan() {
     compileMatchers();
     highlight?.clear();
     nodeRanges.clear();
     if (active()) scanTree(document.documentElement);
+  }
+
+  function apply() {
+    mountStyle();
+    style.textContent = buildCss();
+    if (!smartOn()) aiReset();
+    rescan();
+    if (active()) aiPump();
     else document.querySelectorAll(`[${MATCH_ATTR}]`).forEach(el => el.removeAttribute(MATCH_ATTR));
     reveal();
   }
@@ -195,6 +212,106 @@
     if (changes.sites) site = changes.sites.newValue?.[HOST] || { rules: [] };
     apply();
   });
+
+  // ---------- smart hide (AI) ----------
+  // Text is sent to the extension's background in pieces of about 1,500 characters, visible text
+  // first. Each word that comes back is hidden everywhere on the page, including text added later.
+  // Only the top frame does this, so embedded frames don't compete for the slow model.
+  const pendingHl = highlight ? new Highlight() : null;
+  if (pendingHl) { pendingHl.priority = 999; CSS.highlights.set(PENDING_NAME, pendingHl); }
+  const PIECE_CHARS = 1500;
+  const aiWords = new Set();
+  const aiSent = new Set();        // text already queued, so it's never sent twice
+  const pendingRanges = new Map(); // text node -> its "not checked yet" cover
+  let aiQueue = [], aiBusy = false, aiTimer = 0, aiDone = 0, aiError = '';
+  const smartOn = () => IS_TOP && active() && settings.smart;
+
+  function aiConsider(node) {
+    const text = node.data.trim();
+    if (text.length < 2 || !/[\p{L}\p{N}]/u.test(text) || aiSent.has(text)) return;
+    aiSent.add(text);
+    aiQueue.push(node);
+    if (settings.smartWait && pendingHl) {
+      const r = new Range();
+      r.selectNodeContents(node);
+      pendingHl.add(r);
+      pendingRanges.set(node, r);
+    }
+    aiPump();
+  }
+
+  function unpend(node) {
+    const r = pendingRanges.get(node);
+    if (r) { pendingHl.delete(r); pendingRanges.delete(node); }
+  }
+
+  function aiReset() {
+    pendingHl?.clear();
+    pendingRanges.clear();
+    aiQueue = [];
+    aiSent.clear();
+    aiWords.clear();   // turning Smart hide off shows its words again
+    aiDone = 0;
+    aiError = '';
+  }
+
+  const onScreen = n => {
+    const r = n.parentElement.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  };
+
+  // Waits a moment so text added in one burst goes out together.
+  function aiPump() {
+    if (aiBusy || !aiQueue.length || !smartOn()) return;
+    clearTimeout(aiTimer);
+    aiTimer = setTimeout(aiNext, 300);
+  }
+
+  async function aiNext() {
+    if (aiBusy || !smartOn()) return;
+    aiQueue = aiQueue.filter(n => n.isConnected || (unpend(n), false));
+    if (!aiQueue.length) return;
+    const visible = new Set(aiQueue.filter(onScreen));
+    const order = [...visible, ...aiQueue.filter(n => !visible.has(n))];
+    const piece = [];
+    let len = 0;
+    for (const n of order) {
+      if (piece.length && len + n.data.length > PIECE_CHARS) break;
+      piece.push(n);
+      len += n.data.length + 1;
+    }
+    const inPiece = new Set(piece);
+    aiQueue = aiQueue.filter(n => !inPiece.has(n));
+    aiBusy = true;
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({
+        type: 'ai-find',
+        text: piece.map(n => n.data.trim()).join('\n'),
+        // Plain words from the custom list help the model know what counts; /regexes/ wouldn't.
+        extra: (settings.keywords || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('/')).join(', '),
+      });
+    } catch (err) {
+      res = { error: String(err?.message || err) };
+    }
+    aiBusy = false;
+    if (!smartOn()) return;
+    if (!res || res.error) {
+      aiError = res?.error || 'No answer from the extension';
+      // Put the piece back and try again later, so nothing is skipped.
+      aiQueue = piece.concat(aiQueue);
+      clearTimeout(aiTimer);
+      aiTimer = setTimeout(aiNext, 15000);
+      return;
+    }
+    aiError = '';
+    aiDone++;
+    const before = aiWords.size;
+    (res.words || []).forEach(w => aiWords.add(w));
+    if (aiWords.size > before) rescan();   // hide the new words everywhere before uncovering
+    piece.forEach(unpend);
+    aiPump();
+  }
 
   async function updateSite(fn) {
     const { sites = {} } = await chrome.storage.local.get('sites');
@@ -363,6 +480,7 @@
         host: HOST,
         textSupported: !!highlight,
         textMatches,
+        ai: { on: smartOn(), done: aiDone, waiting: aiQueue.length, busy: aiBusy, words: [...aiWords], error: aiError },
         curtain: !!document.getElementById(CURTAIN_ID),
         rules: site.rules.map(r => {
           let count = 0;

@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Redactor test page</title>
 <!-- Development harness: runs content.js outside an extension, with a stand-in for the chrome.* APIs it uses.
-     Serve the extension folder over http and open dev/harness.html. window.chrome._send(msg) acts like the popup. -->
+     Serve the extension folder over http and open dev/harness.html. window.chrome._send(msg) acts like the popup.
+     Smart hide uses a stand-in for the AI: it "finds" the words in FAKE_AI_WORDS after a short delay. -->
 <script>
 window.chrome = (() => {
   const data = {};
@@ -22,11 +23,23 @@ window.chrome = (() => {
       },
       onChanged: { addListener: f => changeListeners.push(f) },
     },
-    runtime: { onMessage: { addListener: f => messageListeners.push(f) } },
+    runtime: {
+      onMessage: { addListener: f => messageListeners.push(f) },
+      sendMessage: async msg => {
+        if (msg.type !== 'ai-find') return;
+        window._aiCalls = (window._aiCalls || []).concat(msg);
+        await new Promise(r => setTimeout(r, window.FAKE_AI_DELAY ?? 400));
+        if (window.FAKE_AI_ERROR) return { error: window.FAKE_AI_ERROR };
+        return { words: FAKE_AI_WORDS.filter(w => msg.text.includes(w)) };
+      },
+    },
     _send: msg => new Promise(res => { messageListeners.forEach(f => f(msg, {}, res)); setTimeout(res, 50); }),
     _data: data,
   };
 })();
+</script>
+<script>
+  var FAKE_AI_WORDS = ['Priya Shah', 'Tom Becker', 'Brightwave', 'Project Falcon', '$1.2M', 'Ana', 'Ben', 'Dee'];
 </script>
 <script src="../defaults.js"></script>
 <script src="../content.js"></script>
@@ -65,6 +78,7 @@ github: ghp_abcdefghijklmnopqrstuvwxyz0123456789</pre>
       <tr class="row"><td class="name">Cy</td><td class="email">cy@hooli.com</td><td>Free</td></tr>
     </tbody>
   </table>
+  <p id="memo">Priya Shah met Tom Becker from Brightwave about Project Falcon. The renewal is worth $1.2M. Ben will send the notes.</p>
   <button id="add" onclick="addRow()">Add row</button>
   <p id="live">Live: waiting</p>
 </main>

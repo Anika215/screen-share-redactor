@@ -3,7 +3,7 @@
   "name": "Share Redactor",
   "version": "0.1.0",
   "description": "Blur or black out parts of web pages so they stay hidden when you share a tab, window or screen.",
-  "permissions": ["storage", "scripting", "activeTab"],
+  "permissions": ["storage", "scripting", "activeTab", "offscreen"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": {

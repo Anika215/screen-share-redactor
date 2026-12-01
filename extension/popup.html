@@ -40,10 +40,7 @@
   .row.head h2 { margin: 0; }
   button.small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
   button.danger { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  #aiSample { min-height: 72px; font: 12px/1.4 -apple-system, system-ui, sans-serif; }
-  #aiResult { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 12px; margin-top: 6px; }
-  #aiResult mark { background: var(--text); color: transparent; border-radius: 2px; }
-  #aiResult .meta { color: var(--muted); font-size: 11px; margin-top: 6px; }
+  #aiStatus.warn { color: var(--accent); }
   .empty { color: var(--muted); font-size: 12px; }
   label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; }
@@ -104,11 +101,14 @@
 </section>
 
 <section id="ai">
-  <h2>Smart hide with AI · test</h2>
-  <div id="aiStatus" class="note" style="margin:0 0 8px"></div>
-  <textarea id="aiSample">Hi Priya, Tom Becker from Brightwave asked whether the Falcon launch is still on track. Their renewal is worth $1.2M and closes on March 14. Loop in Dana Lee before Friday.</textarea>
-  <div class="row"><button id="aiBtn" class="grow" hidden></button></div>
-  <div id="aiResult" hidden></div>
+  <h2>Smart hide with AI</h2>
+  <div class="row">
+    <label class="switch"><input type="checkbox" id="smartOn"><span></span></label>
+    <span class="grow">Find names and sensitive info</span>
+  </div>
+  <p class="note" id="aiStatus"></p>
+  <label class="check"><input type="checkbox" id="smartWait"> Cover new text until it's checked</label>
+  <p class="note" id="aiWords" hidden></p>
 </section>
 
 <section>

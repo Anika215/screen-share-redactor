@@ -73,6 +73,7 @@ function render(status) {
     st.textContent = `Hiding ${parts.join(' and ')} on this page.` + (status.curtain ? ' Curtain is on.' : '');
   }
   $('#curtain').textContent = status?.curtain ? 'Lift curtain' : 'Curtain';
+  renderAi(status);
 }
 
 async function refresh() {
@@ -119,89 +120,60 @@ twoClick($('#clearEverywhere'), 'Clear all sites', () => `Clear ${ruleCount()} e
   Object.values(sites).forEach(s => { s.rules = []; });
   saveSites().then(refresh);
 });
-// ---------- Smart hide with AI (test) ----------
-const AI_TEXT = {
-  unsupported: ["Needs Chrome 138 or later. Update Chrome to try it.", null],
-  unavailable: ["This computer can't run Chrome's built-in AI. Open chrome://on-device-internals to see why.", null],
-  downloadable: ['The AI model runs on this computer. Chrome downloads it once (a few GB, Wi-Fi needed).', 'Download AI model'],
-  downloading: ['Chrome is downloading the AI model. You can close this popup; it keeps going.', null],
-  available: ['Ready. Text never leaves this computer.', 'Find sensitive words'],
-};
-let aiPoll, aiWarm = null, aiWarmMs = null;
+// ---------- Smart hide with AI ----------
+let aiAvail = 'unsupported', aiDownload = '';
 
-// Loading the model into memory is the slow part of the first request, so start it as soon
-// as the popup opens instead of waiting for a click.
-function aiWarmUp() {
-  if (aiWarm) return aiWarm;
-  const t0 = performance.now();
-  $('#aiStatus').textContent = 'Loading the AI model…';
-  aiWarm = SR_aiSession().then(() => {
-    aiWarmMs = performance.now() - t0;
-    $('#aiStatus').textContent = AI_TEXT.available[0];
-  }, err => { aiWarm = null; throw err; });
-  return aiWarm;
+function renderAi(status) {
+  const st = $('#aiStatus'), ai = status?.ai;
+  const can = aiAvail !== 'unsupported' && aiAvail !== 'unavailable';
+  $('#smartOn').checked = settings.smart && can;
+  $('#smartOn').disabled = !can;
+  $('#smartWait').checked = settings.smartWait;
+  $('#smartWait').parentElement.hidden = !settings.smart || !can;
+  let text = '', warn = false, words = [];
+  if (aiAvail === 'unsupported') { text = 'Needs Chrome 138 or later.'; warn = true; }
+  else if (aiAvail === 'unavailable') { text = "This computer can't run Chrome's built-in AI. chrome://on-device-internals shows why."; warn = true; }
+  else if (aiDownload) text = aiDownload;
+  else if (aiAvail === 'downloadable') text = settings.smart
+    ? 'The AI model needs downloading. Turn the switch off and on to start it.'
+    : "Turning this on downloads Chrome's AI model once (a few GB). It runs on this computer; text never leaves it.";
+  else if (aiAvail === 'downloading') text = 'Chrome is downloading the AI model. Pages are checked once it finishes.';
+  else if (!settings.smart) text = "Uses Chrome's built-in AI on this computer. Text never leaves it.";
+  else if (!ai) text = '';
+  else if (!ai.on) text = 'Not running on this page: redaction is off here.';
+  else if (ai.error) { text = `Problem: ${ai.error}. Trying again shortly.`; warn = true; }
+  else if (ai.busy || ai.waiting) text = `Checking this page… ${ai.done} piece${ai.done === 1 ? '' : 's'} done` + (ai.waiting ? `, ${ai.waiting} line${ai.waiting === 1 ? '' : 's'} left.` : '.');
+  else text = `Checked this page (${ai.done} piece${ai.done === 1 ? '' : 's'}).`;
+  if (settings.smart && ai?.on) words = ai.words;
+  st.textContent = text;
+  st.classList.toggle('warn', warn);
+  st.hidden = !text;
+  $('#aiWords').hidden = !words.length;
+  $('#aiWords').textContent = words.length
+    ? `Hid ${words.length}: ${words.slice(0, 15).join(', ')}${words.length > 15 ? ', …' : ''}`
+    : '';
 }
 
-async function aiRefresh() {
-  const status = await SR_aiStatus();
-  const [text, label] = AI_TEXT[status] || AI_TEXT.unavailable;
-  $('#aiStatus').textContent = text;
-  $('#aiBtn').hidden = !label;
-  if (label) { $('#aiBtn').textContent = label; $('#aiBtn').disabled = false; }
-  $('#aiSample').hidden = status !== 'available';
-  clearTimeout(aiPoll);
-  if (status === 'downloading') aiPoll = setTimeout(aiRefresh, 2000);
-  if (status === 'available') aiWarmUp().catch(() => {});
-  return status;
+async function aiCheck() {
+  aiAvail = await SR_aiStatus();
 }
 
-function showFound(text, words, ms, startMs) {
-  const box = $('#aiResult');
-  box.replaceChildren();
-  const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = words.length ? text.split(new RegExp(`(${words.map(esc).join('|')})`, 'g')) : [text];
-  parts.forEach((part, i) => {
-    if (i % 2) { const m = document.createElement('mark'); m.textContent = part; m.title = part; box.append(m); }
-    else box.append(part);
-  });
-  const meta = document.createElement('div');
-  meta.className = 'meta';
-  const sec = n => (n / 1000).toFixed(1) + ' s';
-  meta.textContent = (words.length ? `Hid ${words.length}: ${words.join(', ')}` : 'Found nothing to hide') +
-    ` · found in ${sec(ms)}` + (startMs ? ` (plus ${sec(startMs)} loading the model)` : '');
-  box.append(meta);
-  box.hidden = false;
-}
-
-$('#aiBtn').onclick = async () => {
-  const btn = $('#aiBtn');
-  const status = await SR_aiStatus();
-  btn.disabled = true;
-  try {
-    if (status === 'downloadable') {
-      btn.textContent = 'Starting download…';
-      await SR_aiSession(p => { btn.textContent = `Downloading… ${Math.round(p * 100)}%`; });
-      await aiRefresh();
-    } else if (status === 'available') {
-      btn.textContent = 'Looking…';
-      const text = $('#aiSample').value;
-      // Count model loading separately, once: it only happens the first time.
-      const waited = aiWarmMs === null;
-      await aiWarmUp();
-      const startMs = waited ? aiWarmMs : 0;
-      aiWarmMs = 0;
-      const t0 = performance.now();
-      const words = await SR_aiFind(text, settings.keywords.replace(/\n+/g, ', '));
-      showFound(text, words, performance.now() - t0, startMs);
-      btn.textContent = 'Find sensitive words';
-    }
-  } catch (err) {
-    $('#aiStatus').textContent = 'The AI model failed: ' + (err?.message || err);
-    btn.textContent = 'Try again';
-  } finally {
-    btn.disabled = false;
+$('#smartOn').onchange = async e => {
+  settings.smart = e.target.checked;
+  // The download has to start from a click, so it starts here rather than in the background.
+  if (settings.smart && aiAvail === 'downloadable') {
+    aiDownload = 'Starting the download…';
+    renderAi();
+    SR_aiSession(p => { aiDownload = `Downloading the AI model… ${Math.round(p * 100)}%`; renderAi(); })
+      .then(() => { aiDownload = ''; }, err => { aiDownload = 'Download failed: ' + (err?.message || err); })
+      .then(aiCheck).then(refresh);
   }
+  saveSettings().then(refresh);
 };
+$('#smartWait').onchange = e => { settings.smartWait = e.target.checked; saveSettings().then(refresh); };
+
+// Keep the progress current while the popup is open.
+setInterval(() => { if (settings?.smart) aiCheck().then(refresh); }, 1500);
 
 $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); };
 
@@ -209,6 +181,6 @@ $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: '
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   try { host = SR_siteKey(new URL(tab.url)); } catch { host = ''; }
   $('#host').textContent = host;
+  await aiCheck();
   await refresh();
-  aiRefresh();
 })();
