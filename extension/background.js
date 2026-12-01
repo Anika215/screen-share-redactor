@@ -57,7 +57,7 @@ async function viaOffscreen(text, extra) {
 }
 
 async function aiFind(text, extra) {
-  const key = 'ai:' + hash(extra + '\u0000' + text);
+  const key = `ai${SR_AI_VERSION}:` + hash(extra + '\u0000' + text);
   const cached = (await chrome.storage.session.get(key))[key];
   if (cached) return cached;
   const words = AI_HERE ? await SR_aiFindReady(text, extra) : await viaOffscreen(text, extra);

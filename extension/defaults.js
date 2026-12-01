@@ -7,6 +7,7 @@ globalThis.SR_DEFAULTS = {
   keywords: '',             // one per line; /like this/ for a regex
   smart: false,             // Smart hide: find names and sensitive words with Chrome's on-device AI
   smartWait: false,         // cover new text until the AI has checked it
+  aiAllow: [],              // words Smart hide found that you chose to always show
 };
 
 globalThis.SR_mergeSettings = s => ({

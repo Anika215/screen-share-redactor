@@ -105,8 +105,10 @@
       if (!on || !PATTERNS[name]) continue;
       for (const p of PATTERNS[name]) matchers.push(p instanceof RegExp ? { re: p } : p);
     }
-    if (aiWords.size) {
-      const words = [...aiWords].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const allowed = aiAllowed();
+    const shown = [...aiWords].filter(w => !allowed.has(w));
+    if (shown.length) {
+      const words = shown.sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
       // Whole words only, so a name like "Ana" doesn't black out part of "Banana".
       matchers.push({ re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{N}])`, 'gu') });
     }
@@ -214,80 +216,121 @@
   });
 
   // ---------- smart hide (AI) ----------
-  // Text is sent to the extension's background in pieces of about 1,500 characters, visible text
-  // first. Each word that comes back is hidden everywhere on the page, including text added later.
-  // Only the top frame does this, so embedded frames don't compete for the slow model.
+  // Text goes to the extension's background in pieces of about 1,500 characters, on-screen text
+  // first. Each piece is a list of whole blocks (a paragraph, a list item, a table cell), not single
+  // text nodes: sites often split a sentence into many nodes ("<b>Bipin Rai</b>'s connection…"),
+  // and the model only recognises a name with its sentence around it. Each word that comes back
+  // is hidden everywhere on the page, including text added later. Only the top frame does this,
+  // so embedded frames don't compete for the slow model.
   const pendingHl = highlight ? new Highlight() : null;
   if (pendingHl) { pendingHl.priority = 999; CSS.highlights.set(PENDING_NAME, pendingHl); }
   const PIECE_CHARS = 1500;
   const aiWords = new Set();
-  const aiSent = new Set();        // text already queued, so it's never sent twice
-  const pendingRanges = new Map(); // text node -> its "not checked yet" cover
-  let aiQueue = [], aiBusy = false, aiTimer = 0, aiDone = 0, aiError = '';
+  const aiSent = new Set();          // block text already sent, so it's never sent twice
+  const blockOfCache = new WeakMap();
+  let seenData = new WeakMap();      // text node -> its text when last queued, to skip unchanged nodes
+  const pendingRanges = new Map();   // text node -> its "not checked yet" cover
+  let aiQueue = new Set();           // blocks waiting to be checked
+  let aiBusy = false, aiTimer = 0, aiDone = 0, aiError = '';
   const smartOn = () => IS_TOP && active() && settings.smart;
+  const aiAllowed = () => new Set(settings.aiAllow || []);
+
+  // The nearest ancestor that isn't laid out inline, so a bold name and the sentence around it
+  // end up in the same block.
+  function blockOf(node) {
+    let el = node.parentElement;
+    if (blockOfCache.has(el)) return blockOfCache.get(el);
+    const start = el;
+    while (el.parentElement && el !== document.body) {
+      const d = getComputedStyle(el).display;
+      if (!d.startsWith('inline') && d !== 'contents') break;
+      el = el.parentElement;
+    }
+    blockOfCache.set(start, el);
+    return el;
+  }
+
+  // The block's own text nodes, in page order. Text inside a nested block belongs to that block.
+  function* ownText(block) {
+    const w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const p = n.parentElement;
+      if (p && !SKIP_TAGS.has(p.localName) && blockOf(n) === block) yield n;
+    }
+  }
+
+  const blockText = block => [...ownText(block)].map(n => n.data).join('').replace(/\s+/g, ' ').trim();
 
   function aiConsider(node) {
-    const text = node.data.trim();
-    if (text.length < 2 || !/[\p{L}\p{N}]/u.test(text) || aiSent.has(text)) return;
-    aiSent.add(text);
-    aiQueue.push(node);
-    if (settings.smartWait && pendingHl) {
+    if (seenData.get(node) === node.data || !/[\p{L}\p{N}]/u.test(node.data) || !document.body?.contains(node)) return;
+    seenData.set(node, node.data);
+    const block = blockOf(node);
+    if (settings.smartWait && pendingHl && !pendingRanges.has(node) && !aiSent.has(blockText(block))) {
       const r = new Range();
       r.selectNodeContents(node);
       pendingHl.add(r);
       pendingRanges.set(node, r);
     }
+    aiQueue.add(block);
     aiPump();
   }
 
-  function unpend(node) {
-    const r = pendingRanges.get(node);
-    if (r) { pendingHl.delete(r); pendingRanges.delete(node); }
+  function unpendBlock(block) {
+    for (const n of ownText(block)) {
+      const r = pendingRanges.get(n);
+      if (r) { pendingHl.delete(r); pendingRanges.delete(n); }
+    }
   }
 
   function aiReset() {
     pendingHl?.clear();
     pendingRanges.clear();
-    aiQueue = [];
+    aiQueue.clear();
     aiSent.clear();
+    seenData = new WeakMap();
     aiWords.clear();   // turning Smart hide off shows its words again
     aiDone = 0;
     aiError = '';
   }
 
-  const onScreen = n => {
-    const r = n.parentElement.getBoundingClientRect();
+  const onScreen = el => {
+    const r = el.getBoundingClientRect();
     return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   };
 
   // Waits a moment so text added in one burst goes out together.
   function aiPump() {
-    if (aiBusy || !aiQueue.length || !smartOn()) return;
+    if (aiBusy || !aiQueue.size || !smartOn()) return;
     clearTimeout(aiTimer);
     aiTimer = setTimeout(aiNext, 300);
   }
 
   async function aiNext() {
     if (aiBusy || !smartOn()) return;
-    aiQueue = aiQueue.filter(n => n.isConnected || (unpend(n), false));
-    if (!aiQueue.length) return;
-    const visible = new Set(aiQueue.filter(onScreen));
-    const order = [...visible, ...aiQueue.filter(n => !visible.has(n))];
+    // Drop blocks that are gone or whose text was already checked.
+    const ready = [];
+    for (const b of aiQueue) {
+      const text = b.isConnected ? blockText(b) : '';
+      if (!text || aiSent.has(text)) { aiQueue.delete(b); unpendBlock(b); }
+      else ready.push([b, text]);
+    }
+    if (!ready.length) return;
+    const visible = ready.filter(([b]) => onScreen(b));
+    const order = visible.concat(ready.filter(x => !visible.includes(x)));
     const piece = [];
     let len = 0;
-    for (const n of order) {
-      if (piece.length && len + n.data.length > PIECE_CHARS) break;
-      piece.push(n);
-      len += n.data.length + 1;
+    for (const x of order) {
+      if (piece.length && len + x[1].length > PIECE_CHARS) break;
+      piece.push(x);
+      len += x[1].length + 1;
     }
-    const inPiece = new Set(piece);
-    aiQueue = aiQueue.filter(n => !inPiece.has(n));
+    piece.forEach(([b, text]) => { aiQueue.delete(b); aiSent.add(text); });
     aiBusy = true;
     let res;
     try {
       res = await chrome.runtime.sendMessage({
         type: 'ai-find',
-        text: piece.map(n => n.data.trim()).join('\n'),
+        text: piece.map(x => x[1]).join('\n'),
         // Plain words from the custom list help the model know what counts; /regexes/ wouldn't.
         extra: (settings.keywords || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('/')).join(', '),
       });
@@ -299,7 +342,7 @@
     if (!res || res.error) {
       aiError = res?.error || 'No answer from the extension';
       // Put the piece back and try again later, so nothing is skipped.
-      aiQueue = piece.concat(aiQueue);
+      piece.forEach(([b, text]) => { aiSent.delete(text); aiQueue.add(b); });
       clearTimeout(aiTimer);
       aiTimer = setTimeout(aiNext, 15000);
       return;
@@ -309,7 +352,7 @@
     const before = aiWords.size;
     (res.words || []).forEach(w => aiWords.add(w));
     if (aiWords.size > before) rescan();   // hide the new words everywhere before uncovering
-    piece.forEach(unpend);
+    piece.forEach(([b]) => unpendBlock(b));
     aiPump();
   }
 
@@ -480,7 +523,7 @@
         host: HOST,
         textSupported: !!highlight,
         textMatches,
-        ai: { on: smartOn(), done: aiDone, waiting: aiQueue.length, busy: aiBusy, words: [...aiWords], error: aiError },
+        ai: { on: smartOn(), done: aiDone, waiting: aiQueue.size, busy: aiBusy, words: [...aiWords].filter(w => !aiAllowed().has(w)), error: aiError },
         curtain: !!document.getElementById(CURTAIN_ID),
         rules: site.rules.map(r => {
           let count = 0;

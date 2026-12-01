@@ -149,9 +149,20 @@ function renderAi(status) {
   st.classList.toggle('warn', warn);
   st.hidden = !text;
   $('#aiWords').hidden = !words.length;
-  $('#aiWords').textContent = words.length
-    ? `Hid ${words.length}: ${words.slice(0, 15).join(', ')}${words.length > 15 ? ', …' : ''}`
-    : '';
+  chips($('#aiHidden'), words, 'Always show this', w => { settings.aiAllow = [...(settings.aiAllow || []), w]; });
+  const allow = settings.aiAllow || [];
+  $('#aiAllowBox').hidden = !settings.smart || !allow.length;
+  chips($('#aiAllow'), allow, 'Let Smart hide hide this again', w => { settings.aiAllow = allow.filter(x => x !== w); });
+}
+
+function chips(box, words, title, onClick) {
+  box.replaceChildren(...words.map(w => {
+    const b = document.createElement('button');
+    b.textContent = w;
+    b.title = title;
+    b.onclick = () => { onClick(w); saveSettings().then(refresh); };
+    return b;
+  }));
 }
 
 async function aiCheck() {

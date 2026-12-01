@@ -7,14 +7,26 @@ const SR_AI_LANG = {
   expectedOutputs: [{ type: 'text', languages: ['en'] }],
 };
 
+// Bump when the instructions change, so answers cached under the old ones aren't reused.
+const SR_AI_VERSION = 2;
+
 const SR_AI_SYSTEM = `You find sensitive words in text that is about to be shown on a shared screen.
 Return every:
-- person's name (full names, first names, last names)
+- person's name (full names, first names, last names), even when followed by 's
 - company, customer or client name
 - internal project or product codename
-- money amount, price, revenue or other business figure
-Copy each one exactly as it appears in the text. Do not return ordinary words, job titles or well-known public products.
-If nothing is sensitive, return an empty list.`;
+- money amount, price or revenue figure
+Never return job titles or roles (like "Senior Product Manager" or "VP of Sales"), skills,
+team or department names, dates, times, or ordinary words.
+Copy each one exactly as it appears in the text. If nothing is sensitive, return an empty list.`;
+
+// Small models follow examples much better than rules, so show it what to do.
+const SR_AI_EXAMPLES = [
+  { role: 'user', content: "Text:\nMaria Lopez's connection is hiring for a Senior Data Engineer at Northwind. Explore jobs in your network.\nRaj Patel, VP of Sales, says Contoso renewed for $4.5M.\nYour team: Engineering · Posted 3 days ago" },
+  { role: 'assistant', content: '{"hide":["Maria Lopez","Northwind","Raj Patel","Contoso","$4.5M"]}' },
+  { role: 'user', content: 'Text:\nProduct Designer\nOpen to work · Remote\nLiked by Wei Chen and 12 others' },
+  { role: 'assistant', content: '{"hide":["Wei Chen"]}' },
+];
 
 const SR_AI_SCHEMA = {
   type: 'object',
@@ -36,7 +48,7 @@ async function SR_aiStatus() {
 function SR_aiSession(onProgress) {
   srAiBase ??= LanguageModel.create({
     ...SR_AI_LANG,
-    initialPrompts: [{ role: 'system', content: SR_AI_SYSTEM }],
+    initialPrompts: [{ role: 'system', content: SR_AI_SYSTEM }, ...SR_AI_EXAMPLES],
     monitor(m) { m.addEventListener('downloadprogress', e => onProgress?.(e.loaded)); },
   }).catch(err => { srAiBase = null; throw err; });
   return srAiBase;
