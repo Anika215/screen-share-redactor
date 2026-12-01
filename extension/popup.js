@@ -19,9 +19,6 @@ function render(status) {
   $('#enabled').checked = settings.enabled;
   $('#siteOn').checked = !siteData().disabled;
   document.querySelectorAll('#style button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.style));
-  document.querySelectorAll('#strength button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.strength));
-  document.querySelectorAll('[data-p]').forEach(c => { c.checked = !!settings.patterns[c.dataset.p]; });
-  if (document.activeElement !== $('#keywords')) $('#keywords').value = settings.keywords;
 
   const counts = new Map((status?.rules || []).map(r => [r.selector, r.count]));
   const list = $('#rules');
@@ -89,13 +86,6 @@ $('#curtain').onclick = async () => { await send({ type: 'curtain' }); setTimeou
 $('#enabled').onchange = e => { settings.enabled = e.target.checked; saveSettings().then(refresh); };
 $('#siteOn').onchange = e => { siteData().disabled = !e.target.checked; saveSites().then(refresh); };
 document.querySelectorAll('#style button').forEach(b => b.onclick = () => { settings.style = b.dataset.v; saveSettings().then(refresh); });
-document.querySelectorAll('#strength button').forEach(b => b.onclick = () => { settings.strength = b.dataset.v; saveSettings().then(refresh); });
-document.querySelectorAll('[data-p]').forEach(c => c.onchange = () => { settings.patterns[c.dataset.p] = c.checked; saveSettings().then(refresh); });
-let kwTimer;
-$('#keywords').oninput = e => {
-  clearTimeout(kwTimer);
-  kwTimer = setTimeout(() => { settings.keywords = e.target.value; saveSettings().then(refresh); }, 300);
-};
 // Clear buttons take two clicks so one stray click can't wipe the list.
 function twoClick(btn, label, armedLabel, action) {
   let timer;

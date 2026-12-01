@@ -17,8 +17,7 @@ Tabs that were already open start working the first time you use the extension o
 ### Use
 
 - **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site. To show everything on a site again, click **Clear all** in the popup, then click it again to confirm. **Clear all sites** at the bottom of the popup does the same for every site.
-- **Hide text automatically:** API keys and tokens, emails and card numbers are blacked out on every site by default. Phone numbers, IP addresses and your own words or `/regexes/` can be turned on in the popup.
-- **Blur or solid:** each hidden element can be blurred (light, medium or strong) or solid black. Matching text is always solid black.
+- **Blur or solid:** each hidden element can be blurred or solid black. Text hidden by Smart hide is always solid black.
 - **Smart hide with AI:** for demoing a product without showing private data. Turn on **Smart hide** in the popup and Chrome's built-in AI (Gemini Nano) first reads each part of a site to work out what kind of page it is and what on it is private (a public feed: nothing; private messages: names and message text; a CRM: customer names and deal amounts), then hides exactly that, as whole lines or single words. The popup shows what it decided for the page you're on; type your own instruction there to correct it, or click **Read page again**. Click a hidden word in the popup to always show it. It runs on your computer, needs no API key, and needs Chrome 138 or later on a desktop that can run the model (check `chrome://on-device-internals`). It's slow on some computers (several seconds per piece of text), so text on screen is checked first; turn on **Cover new text until it's checked** if nothing may show before it's checked. Only the main page is checked, not embedded frames.
 - **Curtain:** ⌥B blacks out the whole page right away. Press it again to lift it.
 - **Turn off:** per site with the switch at the top of the popup, or everywhere with the switch at the bottom.
@@ -29,7 +28,7 @@ You can change the shortcuts at `chrome://extensions/shortcuts`. If you installe
 
 - Web pages only. Chrome's own pages (`chrome://`, the Web Store) can't be changed by extensions.
 - You see the redaction on your own screen too.
-- Text is only matched when it sits in one piece. A key split across styled pieces of text (for example by syntax highlighting) can be missed, so hide that element instead.
+- A word Smart hide found is only hidden where it sits in one piece of text. If a page splits it across styled pieces (for example a name half in bold), that spot can be missed, so hide that element with the picker instead.
 - Text inside `<canvas>`, images, or closed shadow DOM isn't detected. Hide those elements with the picker.
 - A picked element is remembered by its position in the page. If the site's layout changes a lot, re-pick it.
 

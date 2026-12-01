@@ -3,11 +3,10 @@
 // Two kinds of redaction, both applied inside the page itself so any kind of share (tab,
 // window or screen) carries them, and both follow content as the page scrolls or re-renders:
 //  - Element rules: CSS selectors you picked, blurred or blacked out with an injected stylesheet.
-//  - Text patterns: emails, API keys and so on, blacked out with the CSS Custom Highlight API,
-//    which paints over text ranges without touching the page's DOM (so React and friends don't break).
 //  - Smart hide: Chrome's on-device AI first works out what kind of page this is and what on it
-//    is private, then reads the text and returns whole lines (a message) and words (a name) to
-//    black out like the patterns above, everywhere they appear on the page.
+//    is private, then reads the text and returns whole lines (a message) and words (a name).
+//    Those are blacked out with the CSS Custom Highlight API, which paints over text ranges
+//    without touching the page's DOM (so React and friends don't break), everywhere they appear.
 
 (() => {
   if (window.__shareRedactor) return;
@@ -20,40 +19,9 @@
   const UI_ID = 'share-redactor-ui';
   const CURTAIN_ID = 'share-redactor-curtain';
   const MATCH_ATTR = 'data-share-redactor-match';
-  const BLUR_PX = { light: 6, medium: 12, strong: 20 };
+  const BLUR_PX = 12;
   const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template', 'textarea']);
   const INPUTS = 'input:not([type]),input[type=text],input[type=email],input[type=search],input[type=url],input[type=tel],textarea';
-
-  const luhn = s => {
-    const d = s.replace(/\D/g, '');
-    if (d.length < 13 || d.length > 19) return false;
-    let sum = 0;
-    for (let i = d.length - 1, alt = false; i >= 0; i--, alt = !alt) {
-      let n = +d[i];
-      if (alt) { n *= 2; if (n > 9) n -= 9; }
-      sum += n;
-    }
-    return sum % 10 === 0;
-  };
-
-  const PATTERNS = {
-    email: [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g],
-    keys: [
-      /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,                        // OpenAI, Stripe, Anthropic style
-      /\bgh[pousr]_[A-Za-z0-9]{30,}/g,                                 // GitHub tokens
-      /\bgithub_pat_[A-Za-z0-9_]{30,}/g,
-      /\bAKIA[0-9A-Z]{16}\b/g,                                         // AWS access key id
-      /\bAIza[0-9A-Za-z_-]{35}/g,                                      // Google API key
-      /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,                               // Slack
-      /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWT
-      /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@[^\s'"<>]+/gi,      // URLs with a password in them
-      /[\w.-]*(?:key|token|secret|password|passwd|pwd)[\w.-]*\s*[:=]\s*["']?[^\s"',;]{6,}/gi,  // KEY=value
-      /\b[A-Fa-f0-9]{32,}\b/g,                                         // long hex secrets and hashes
-    ],
-    cards: [{ re: /\b(?:\d[ -]?){12,18}\d\b/g, check: luhn }],
-    ip: [/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g],
-    phone: [/(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g],
-  };
 
   let settings = SR_mergeSettings(null);
   let site = { disabled: false, rules: [] };
@@ -80,7 +48,6 @@
 
   function buildCss() {
     if (!active()) return '';
-    const px = BLUR_PX[settings.strength] || BLUR_PX.medium;
     let css =
       `::highlight(${HL_NAME}){color:#000 !important;background-color:#000 !important;text-shadow:none !important;text-decoration:none !important}\n` +
       `::highlight(${PENDING_NAME}){color:transparent !important;background-color:rgba(128,128,128,.35) !important;text-shadow:none !important}\n` +
@@ -90,35 +57,24 @@
       css += r.style === 'solid'
         // brightness(0) turns everything inside black, and the black background fills the rest of the box.
         ? `${r.selector}{background:#000 !important;filter:brightness(0) !important}\n`
-        : `${r.selector}{filter:blur(${px}px) !important}\n`;
+        : `${r.selector}{filter:blur(${BLUR_PX}px) !important}\n`;
     }
     return css;
   }
 
-  // ---------- text patterns ----------
+  // ---------- hidden text ----------
   const highlight = typeof Highlight === 'function' && CSS.highlights ? new Highlight() : null;
   if (highlight) { highlight.priority = 1000; CSS.highlights.set(HL_NAME, highlight); }
   const nodeRanges = new Map();   // Text node -> its highlighted Ranges
 
   function compileMatchers() {
     matchers = [];
-    for (const [name, on] of Object.entries(settings.patterns)) {
-      if (!on || !PATTERNS[name]) continue;
-      for (const p of PATTERNS[name]) matchers.push(p instanceof RegExp ? { re: p } : p);
-    }
     const allowed = aiAllowed();
     const shown = [...aiWords].filter(w => !allowed.has(w));
     if (shown.length) {
       const words = shown.sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
       // Whole words only, so a name like "Ana" doesn't black out part of "Banana".
       matchers.push({ re: new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{N}])`, 'gu') });
-    }
-    for (const line of (settings.keywords || '').split('\n').map(l => l.trim()).filter(Boolean)) {
-      const m = line.match(/^\/(.+)\/([a-z]*)$/);
-      try {
-        matchers.push({ re: m ? new RegExp(m[1], m[2].includes('g') ? m[2] : m[2] + 'g')
-                              : new RegExp(line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi') });
-      } catch { /* a bad regex in the keyword list is skipped */ }
     }
   }
 
@@ -462,8 +418,6 @@
     const res = await ask('ai-find', {
       lines: piece.map(x => x[1]),
       plan: { page: plan.page, hide: plan.hide },
-      // Plain words from the custom list; /regexes/ mean nothing to the model.
-      extra: (settings.keywords || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('/')).join(', '),
     });
     aiBusy = false;
     if (!smartOn() || plan !== aiPlan) return aiPump();   // switched off or replanned meanwhile

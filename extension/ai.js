@@ -135,9 +135,8 @@ function SR_aiWiden(text, w) {
 
 // Returns { lines: indexes into `lines` to hide whole, words: [...] }. Only words that really
 // appear in the text are kept, since a small model can make things up.
-async function SR_aiFind({ lines, plan, extra = '' }) {
+async function SR_aiFind({ lines, plan }) {
   const prompt = `Page: ${plan.page || 'web page'}\nHide: ${plan.hide}` +
-    (extra.trim() ? `\nAlso always hide: ${extra.trim()}` : '') +
     '\n\nLines:\n' + lines.map((l, i) => `${i + 1}: ${l}`).join('\n');
   const r = await SR_aiAsk('find', prompt, SR_FIND_SCHEMA);
   const text = lines.join('\n');
