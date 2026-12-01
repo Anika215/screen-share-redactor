@@ -119,6 +119,71 @@ twoClick($('#clearEverywhere'), 'Clear all sites', () => `Clear ${ruleCount()} e
   Object.values(sites).forEach(s => { s.rules = []; });
   saveSites().then(refresh);
 });
+// ---------- Smart hide with AI (test) ----------
+const AI_TEXT = {
+  unsupported: ["Needs Chrome 138 or later. Update Chrome to try it.", null],
+  unavailable: ["This computer can't run Chrome's built-in AI. Open chrome://on-device-internals to see why.", null],
+  downloadable: ['The AI model runs on this computer. Chrome downloads it once (a few GB, Wi-Fi needed).', 'Download AI model'],
+  downloading: ['Chrome is downloading the AI model. You can close this popup; it keeps going.', null],
+  available: ['Ready. Text never leaves this computer.', 'Find sensitive words'],
+};
+let aiPoll;
+
+async function aiRefresh() {
+  const status = await SR_aiStatus();
+  const [text, label] = AI_TEXT[status] || AI_TEXT.unavailable;
+  $('#aiStatus').textContent = text;
+  $('#aiBtn').hidden = !label;
+  if (label) { $('#aiBtn').textContent = label; $('#aiBtn').disabled = false; }
+  $('#aiSample').hidden = status !== 'available';
+  clearTimeout(aiPoll);
+  if (status === 'downloading') aiPoll = setTimeout(aiRefresh, 2000);
+  return status;
+}
+
+function showFound(text, words, ms) {
+  const box = $('#aiResult');
+  box.replaceChildren();
+  const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = words.length ? text.split(new RegExp(`(${words.map(esc).join('|')})`, 'g')) : [text];
+  parts.forEach((part, i) => {
+    if (i % 2) { const m = document.createElement('mark'); m.textContent = part; m.title = part; box.append(m); }
+    else box.append(part);
+  });
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.textContent = words.length
+    ? `Hid ${words.length}: ${words.join(', ')} · ${(ms / 1000).toFixed(1)} s`
+    : `Found nothing to hide · ${(ms / 1000).toFixed(1)} s`;
+  box.append(meta);
+  box.hidden = false;
+}
+
+$('#aiBtn').onclick = async () => {
+  const btn = $('#aiBtn');
+  const status = await SR_aiStatus();
+  btn.disabled = true;
+  try {
+    if (status === 'downloadable') {
+      btn.textContent = 'Starting download…';
+      await SR_aiSession(p => { btn.textContent = `Downloading… ${Math.round(p * 100)}%`; });
+      await aiRefresh();
+    } else if (status === 'available') {
+      btn.textContent = 'Looking…';
+      const text = $('#aiSample').value;
+      const t0 = performance.now();
+      const words = await SR_aiFind(text, settings.keywords.replace(/\n+/g, ', '));
+      showFound(text, words, performance.now() - t0);
+      btn.textContent = 'Find sensitive words';
+    }
+  } catch (err) {
+    $('#aiStatus').textContent = 'The AI model failed: ' + (err?.message || err);
+    btn.textContent = 'Try again';
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); };
 
 (async () => {
@@ -126,4 +191,5 @@ $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: '
   try { host = SR_siteKey(new URL(tab.url)); } catch { host = ''; }
   $('#host').textContent = host;
   await refresh();
+  aiRefresh();
 })();
