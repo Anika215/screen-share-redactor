@@ -121,7 +121,7 @@ twoClick($('#clearEverywhere'), 'Clear all sites', () => `Clear ${ruleCount()} e
   saveSites().then(refresh);
 });
 // ---------- Smart hide with AI ----------
-let aiAvail = 'unsupported', aiDownload = '';
+let aiAvail = 'unsupported', aiDownload = '', aiSection = '';
 
 function renderAi(status) {
   const st = $('#aiStatus'), ai = status?.ai;
@@ -142,8 +142,12 @@ function renderAi(status) {
   else if (!ai) text = '';
   else if (!ai.on) text = 'Not running on this page: redaction is off here.';
   else if (ai.error) { text = `Problem: ${ai.error}. Trying again shortly.`; warn = true; }
+  else if (ai.planning) text = "Reading the page to work out what's private…";
+  else if (ai.plan?.hideNothing) text = 'Nothing private on this page, so nothing is hidden.';
   else if (ai.busy || ai.waiting) text = `Checking this page… ${ai.done} piece${ai.done === 1 ? '' : 's'} done` + (ai.waiting ? `, ${ai.waiting} line${ai.waiting === 1 ? '' : 's'} left.` : '.');
-  else text = `Checked this page (${ai.done} piece${ai.done === 1 ? '' : 's'}).`;
+  else if (ai.done) text = `Checked this page: hid ${plural(ai.lines, 'line')} and ${plural(ai.words.length, 'word')}.`;
+  else text = 'Waiting for page text.';
+  renderPlan(settings.smart && ai?.on ? ai : null);
   if (settings.smart && ai?.on) words = ai.words;
   st.textContent = text;
   st.classList.toggle('warn', warn);
@@ -154,6 +158,39 @@ function renderAi(status) {
   $('#aiAllowBox').hidden = !settings.smart || !allow.length;
   chips($('#aiAllow'), allow, 'Let Smart hide hide this again', w => { settings.aiAllow = allow.filter(x => x !== w); });
 }
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+function renderPlan(ai) {
+  $('#aiPlanBox').hidden = !ai;
+  if (!ai) return;
+  aiSection = ai.section;
+  const plan = ai.plan;
+  $('#aiPage').textContent = plan ? (plan.mine ? 'Using your instruction' : plan.page) : (ai.planning ? 'Reading…' : '–');
+  $('#aiHide').textContent = plan ? plan.hide : '';
+  $('#aiReread').hidden = !plan || plan.mine;
+  $('#aiRuleFor').textContent = 'For ' + ai.section;
+  if (document.activeElement !== $('#aiRule')) $('#aiRule').value = (settings.aiRules || {})[ai.section] || '';
+}
+
+let ruleTimer;
+$('#aiRule').oninput = e => {
+  clearTimeout(ruleTimer);
+  const section = aiSection, value = e.target.value.trim();
+  ruleTimer = setTimeout(() => {
+    const rules = { ...(settings.aiRules || {}) };
+    if (value) rules[section] = value; else delete rules[section];
+    settings.aiRules = rules;
+    saveSettings().then(refresh);
+  }, 600);
+};
+
+$('#aiReread').onclick = async () => {
+  const { aiPlans = {} } = await chrome.storage.local.get('aiPlans');
+  delete aiPlans[aiSection];
+  await chrome.storage.local.set({ aiPlans });
+  refresh();
+};
 
 function chips(box, words, title, onClick) {
   box.replaceChildren(...words.map(w => {
@@ -175,7 +212,7 @@ $('#smartOn').onchange = async e => {
   if (settings.smart && aiAvail === 'downloadable') {
     aiDownload = 'Starting the download…';
     renderAi();
-    SR_aiSession(p => { aiDownload = `Downloading the AI model… ${Math.round(p * 100)}%`; renderAi(); })
+    SR_aiSession('find', p => { aiDownload = `Downloading the AI model… ${Math.round(p * 100)}%`; renderAi(); })
       .then(() => { aiDownload = ''; }, err => { aiDownload = 'Download failed: ' + (err?.message || err); })
       .then(aiCheck).then(refresh);
   }

@@ -41,6 +41,10 @@
   button.small { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
   button.danger { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   #aiStatus.warn { color: var(--accent); }
+  .plan { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0 0 6px; font-size: 12px; }
+  .plan dt { color: var(--muted); }
+  .plan dd { margin: 0; }
+  #aiRule { min-height: 40px; font: 12px/1.4 -apple-system, system-ui, sans-serif; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-height: 96px; overflow: auto; }
   .chips button { padding: 1px 7px; font-size: 11px; border-radius: 10px; }
   #aiHidden button { background: var(--text); color: var(--bg); border-color: var(--text); }
@@ -110,9 +114,17 @@
   <h2>Smart hide with AI</h2>
   <div class="row">
     <label class="switch"><input type="checkbox" id="smartOn"><span></span></label>
-    <span class="grow">Find names and sensitive info</span>
+    <span class="grow">Hide private info, keep the product</span>
   </div>
   <p class="note" id="aiStatus"></p>
+  <div id="aiPlanBox" hidden>
+    <dl class="plan">
+      <dt>This page</dt><dd id="aiPage"></dd>
+      <dt>Hiding</dt><dd id="aiHide"></dd>
+    </dl>
+    <textarea id="aiRule" placeholder="Not right? Say what to hide here, e.g. Hide company names"></textarea>
+    <div class="row"><span class="note grow" id="aiRuleFor"></span><button class="small" id="aiReread" title="Forget what the AI decided for this part of the site and read the page again">Read page again</button></div>
+  </div>
   <label class="check"><input type="checkbox" id="smartWait"> Cover new text until it's checked</label>
   <div id="aiWords" hidden>
     <p class="note">Hidden by AI. Hover to read, click to always show:</p>

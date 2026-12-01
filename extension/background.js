@@ -18,9 +18,10 @@ chrome.commands.onCommand.addListener(async command => {
 });
 
 // ---------- Smart hide ----------
-// Pages send their text here and get back the sensitive words in it. Requests run one at a
-// time, since the model is slow and they would only compete, and answers are kept for the rest
-// of the browser session so the same text is never checked twice.
+// Pages send two kinds of request: 'ai-plan' (what is private on this page?) and 'ai-find'
+// (which lines and words of this text are private?). They run one at a time, since the model
+// is slow and they would only compete, and answers are kept for the rest of the browser session
+// so the same request is never asked twice.
 importScripts('ai.js');
 
 const AI_HERE = typeof LanguageModel !== 'undefined';   // some Chrome versions only offer it in pages
@@ -39,36 +40,36 @@ function hash(str) {
   return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
 }
 
-async function viaOffscreen(text, extra) {
+async function viaOffscreen(type, payload) {
   if (!(await chrome.offscreen.hasDocument())) {
     try {
       await chrome.offscreen.createDocument({
         url: 'offscreen.html',
         reasons: ['DOM_PARSER'],
-        justification: "Runs Chrome's on-device language model to find sensitive words in page text.",
+        justification: "Runs Chrome's on-device language model to find private data in page text.",
       });
     } catch (err) {
       if (!/single offscreen/i.test(String(err))) throw err;   // another request just made it
     }
   }
-  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'ai-find', text, extra });
+  const res = await chrome.runtime.sendMessage({ target: 'offscreen', type, payload });
   if (!res || res.error) throw new Error(res?.error || 'No answer from the AI page');
-  return res.words;
+  return res.result;
 }
 
-async function aiFind(text, extra) {
-  const key = `ai${SR_AI_VERSION}:` + hash(extra + '\u0000' + text);
+async function aiRun(type, payload) {
+  const key = `${type}${SR_AI_VERSION}:` + hash(JSON.stringify(payload));
   const cached = (await chrome.storage.session.get(key))[key];
   if (cached) return cached;
-  const words = AI_HERE ? await SR_aiFindReady(text, extra) : await viaOffscreen(text, extra);
-  await chrome.storage.session.set({ [key]: words });
-  return words;
+  const result = AI_HERE ? await SR_aiRun(type, payload) : await viaOffscreen(type, payload);
+  await chrome.storage.session.set({ [key]: result });
+  return result;
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-  if (msg.type !== 'ai-find' || msg.target) return;
-  const job = aiChain.then(() => aiFind(msg.text, msg.extra || ''));
+  if (msg.target || (msg.type !== 'ai-plan' && msg.type !== 'ai-find')) return;
+  const job = aiChain.then(() => aiRun(msg.type, msg.payload));
   aiChain = job.catch(() => {});
-  job.then(words => reply({ words }), err => reply({ error: String(err?.message || err) }));
+  job.then(result => reply({ result }), err => reply({ error: String(err?.message || err) }));
   return true;
 });

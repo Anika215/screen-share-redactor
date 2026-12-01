@@ -8,6 +8,7 @@ globalThis.SR_DEFAULTS = {
   smart: false,             // Smart hide: find names and sensitive words with Chrome's on-device AI
   smartWait: false,         // cover new text until the AI has checked it
   aiAllow: [],              // words Smart hide found that you chose to always show
+  aiRules: {},              // your own instruction per site section, e.g. { 'crm.acme.com/accounts': 'Hide company names' }
 };
 
 globalThis.SR_mergeSettings = s => ({

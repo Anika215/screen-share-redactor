@@ -1,6 +1,11 @@
-// Smart hide: finds names and sensitive words with Chrome's on-device model (Gemini Nano,
-// through the Prompt API). Nothing leaves the computer and no API key is needed.
-// Runs in the extension's own pages and background, never inside websites.
+// Smart hide: Chrome's on-device model (Gemini Nano, through the Prompt API) works in two steps.
+//  1. Plan: it reads a summary of the page (address, title, headings, some text), works out what
+//     kind of page it is, and writes down what on it is private. Once per section of a site.
+//  2. Find: it reads the page text line by line and, following that plan, returns whole lines to
+//     hide (a personal message) and words to hide inside other lines (a name in a notification).
+// The goal is a product demo: keep the product visible, hide the private data flowing through it.
+// Nothing leaves the computer and no API key is needed. Runs in the extension's own pages and
+// background, never inside websites.
 
 const SR_AI_LANG = {
   expectedInputs: [{ type: 'text', languages: ['en'] }],
@@ -8,33 +13,72 @@ const SR_AI_LANG = {
 };
 
 // Bump when the instructions change, so answers cached under the old ones aren't reused.
-const SR_AI_VERSION = 2;
+const SR_AI_VERSION = 3;
 
-const SR_AI_SYSTEM = `You find sensitive words in text that is about to be shown on a shared screen.
-Return every:
-- person's name (full names, first names, last names), even when followed by 's
-- company, customer or client name
-- internal project or product codename
-- money amount, price or revenue figure
-Never return job titles or roles (like "Senior Product Manager" or "VP of Sales"), skills,
-team or department names, dates, times, or ordinary words.
-Copy each one exactly as it appears in the text. If nothing is sensitive, return an empty list.`;
+const SR_AI_GOAL = `Someone is showing a website on a shared screen to demo the product or its features.
+The product itself must stay visible: its layout, menus, buttons, tabs, headings, field labels,
+feature names, statuses and public content. Private data that happens to be on screen must be
+hidden: who the person talks to, what they or others wrote privately, their customers and
+contacts, and their business figures. What counts as private depends on the page.`;
 
-// Small models follow examples much better than rules, so show it what to do.
-const SR_AI_EXAMPLES = [
-  { role: 'user', content: "Text:\nMaria Lopez's connection is hiring for a Senior Data Engineer at Northwind. Explore jobs in your network.\nRaj Patel, VP of Sales, says Contoso renewed for $4.5M.\nYour team: Engineering · Posted 3 days ago" },
-  { role: 'assistant', content: '{"hide":["Maria Lopez","Northwind","Raj Patel","Contoso","$4.5M"]}' },
-  { role: 'user', content: 'Text:\nProduct Designer\nOpen to work · Remote\nLiked by Wei Chen and 12 others' },
-  { role: 'assistant', content: '{"hide":["Wei Chen"]}' },
+// ---------- step 1: plan ----------
+const SR_PLAN_SYSTEM = `${SR_AI_GOAL}
+
+You get a summary of one page. Work out what kind of page it is (a public feed, a private inbox,
+a chat, a notification list, a CRM record, a dashboard, a document, a settings page…), then decide
+what on this page is private and must be hidden, and what must stay visible.
+- page: what this page is, in a few words.
+- hide: one or two short sentences saying exactly what to hide on this page and what to keep.
+- hideNothing: true only if nothing on the page is private.`;
+
+// Small models follow examples far better than rules. These show the kind of thinking wanted;
+// they are not rules for these sites.
+const SR_PLAN_EXAMPLES = [
+  { role: 'user', content: 'Address: linkedin.com/feed\nTitle: Feed | LinkedIn\nHeadings: Start a post | Sort by\nControls: Home, My Network, Jobs, Messaging, Notifications, Like, Comment, Repost\nText:\nAlex Kim • 2nd\nExcited to share that our team shipped dark mode today!\n120 reactions · 14 comments' },
+  { role: 'assistant', content: '{"page":"LinkedIn home feed of public posts","hide":"Nothing: these are public posts.","hideNothing":true}' },
+  { role: 'user', content: 'Address: linkedin.com/messaging/thread\nTitle: Messaging | LinkedIn\nHeadings: Messaging | Focused | Other\nControls: Write a message, Send, Attach\nText:\nSara Ahmed\nSara: Can you send me the contract by Friday?\nYou: Sure, I will share it tomorrow.\nJohn Wu\nThanks for the intro!' },
+  { role: 'assistant', content: '{"page":"LinkedIn private messages","hide":"Hide the names of people in conversations and the full text of every message and message preview. Keep the menus and buttons.","hideNothing":false}' },
+  { role: 'user', content: 'Address: linkedin.com/notifications\nTitle: Notifications | LinkedIn\nHeadings: Notifications\nControls: All, Jobs, My posts, Mentions\nText:\nPriya Nair\'s connection is hiring for a Product Manager at Stripe. Explore jobs in your network.\nTom Lee viewed your profile.' },
+  { role: 'assistant', content: '{"page":"LinkedIn notifications","hide":"Hide the names of people. Keep company names, job titles and the notification text.","hideNothing":false}' },
+  { role: 'user', content: 'Address: app.dealdesk.io/accounts/*\nTitle: Accounts - DealDesk\nHeadings: Accounts | Pipeline | Contacts\nControls: New account, Filter, Export, Owner, Stage\nText:\nNorthwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\nContoso Ltd | Stage: Closed won | $120,000 | Owner: Raj Patel' },
+  { role: 'assistant', content: '{"page":"CRM list of customer accounts","hide":"Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.","hideNothing":false}' },
 ];
 
-const SR_AI_SCHEMA = {
+const SR_PLAN_SCHEMA = {
   type: 'object',
-  properties: { hide: { type: 'array', items: { type: 'string' } } },
-  required: ['hide'],
+  properties: { page: { type: 'string' }, hide: { type: 'string' }, hideNothing: { type: 'boolean' } },
+  required: ['page', 'hide', 'hideNothing'],
 };
 
-let srAiBase = null;   // promise of the session that holds the instructions; each request uses a fresh copy
+// ---------- step 2: find ----------
+const SR_FIND_SYSTEM = `${SR_AI_GOAL}
+
+You get what the page is, what to hide on it, and its text as numbered lines. Follow the
+"Hide" instruction exactly, nothing more:
+- lines: numbers of lines whose whole text is private (for example the text of a message).
+- words: names or phrases to hide inside lines that otherwise stay visible. Copy them exactly.
+Never hide menus, buttons, headings, labels or anything the instruction says to keep.`;
+
+const SR_FIND_EXAMPLES = [
+  { role: 'user', content: 'Page: private messages\nHide: Hide the names of people in conversations and the full text of every message. Keep the menus and buttons.\n\nLines:\n1: Messaging\n2: Sara Ahmed\n3: Sara: Can you send me the contract by Friday?\n4: You: Sure, I will share it tomorrow.\n5: Write a message…\n6: Send' },
+  { role: 'assistant', content: '{"lines":[3,4],"words":["Sara Ahmed","Sara"]}' },
+  { role: 'user', content: 'Page: notifications\nHide: Hide the names of people. Keep company names, job titles and the notification text.\n\nLines:\n1: Notifications\n2: Priya Nair\'s connection is hiring for a Product Manager at Stripe. Explore jobs in your network.\n3: Tom Lee viewed your profile.' },
+  { role: 'assistant', content: '{"lines":[],"words":["Priya Nair","Tom Lee"]}' },
+  { role: 'user', content: 'Page: CRM list of customer accounts\nHide: Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.\n\nLines:\n1: Accounts\n2: Northwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\n3: New account' },
+  { role: 'assistant', content: '{"lines":[],"words":["Northwind Traders","$48,000","Dana Lee"]}' },
+];
+
+const SR_FIND_SCHEMA = {
+  type: 'object',
+  properties: {
+    lines: { type: 'array', items: { type: 'integer' } },
+    words: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['lines', 'words'],
+};
+
+// ---------- model ----------
+const srAiBases = {};   // promise per step of the session that holds its instructions
 
 // 'unsupported' (Chrome too old), 'unavailable' (this computer can't run it),
 // 'downloadable', 'downloading' or 'available'.
@@ -44,14 +88,41 @@ async function SR_aiStatus() {
 }
 
 // Must start from a click when the model still has to be downloaded.
-// Callers share one start, so the model is never loaded twice.
-function SR_aiSession(onProgress) {
-  srAiBase ??= LanguageModel.create({
+// Callers share one start per step, so the model is never set up twice.
+function SR_aiSession(step = 'find', onProgress) {
+  const prompts = step === 'plan'
+    ? [{ role: 'system', content: SR_PLAN_SYSTEM }, ...SR_PLAN_EXAMPLES]
+    : [{ role: 'system', content: SR_FIND_SYSTEM }, ...SR_FIND_EXAMPLES];
+  srAiBases[step] ??= LanguageModel.create({
     ...SR_AI_LANG,
-    initialPrompts: [{ role: 'system', content: SR_AI_SYSTEM }, ...SR_AI_EXAMPLES],
+    initialPrompts: prompts,
     monitor(m) { m.addEventListener('downloadprogress', e => onProgress?.(e.loaded)); },
-  }).catch(err => { srAiBase = null; throw err; });
-  return srAiBase;
+  }).catch(err => { delete srAiBases[step]; throw err; });
+  return srAiBases[step];
+}
+
+// Each request uses a fresh copy of the step's session, so requests don't pile up in its memory.
+async function SR_aiAsk(step, prompt, schema) {
+  const status = await SR_aiStatus();
+  if (status !== 'available') throw new Error(`AI model not ready (${status})`);
+  const session = await (await SR_aiSession(step)).clone();
+  try {
+    return JSON.parse(await session.prompt(prompt, { responseConstraint: schema }));
+  } finally {
+    session.destroy();
+  }
+}
+
+// summary: { address, title, headings: [], controls: [], text }
+async function SR_aiPlan(summary) {
+  const prompt = `Address: ${summary.address}\nTitle: ${summary.title}\n` +
+    `Headings: ${summary.headings.join(' | ')}\nControls: ${summary.controls.join(', ')}\nText:\n${summary.text}`;
+  const r = await SR_aiAsk('plan', prompt, SR_PLAN_SCHEMA);
+  return {
+    page: String(r.page || '').trim().slice(0, 120),
+    hide: String(r.hide || '').trim().slice(0, 400),
+    hideNothing: r.hideNothing === true,
+  };
 }
 
 // The model often drops the currency sign ("1.2M" for "$1.2M"). Hide the sign too, so the
@@ -62,32 +133,28 @@ function SR_aiWiden(text, w) {
   return m ? m[0] : w;
 }
 
-// Returns the sensitive words found in text, longest first. Only words that really appear
-// in the text are kept, since a small model can make things up.
-async function SR_aiFind(text, extra = '') {
-  const base = await SR_aiSession();
-  const session = await base.clone();
-  try {
-    const prompt = (extra.trim() ? `Also treat these as sensitive: ${extra.trim()}\n\n` : '') + 'Text:\n' + text;
-    const raw = await session.prompt(prompt, { responseConstraint: SR_AI_SCHEMA });
-    let list = [];
-    try { list = JSON.parse(raw).hide || []; } catch {}
-    const seen = new Set();
-    return list
-      .map(w => String(w).trim())
-      .filter(w => w.length > 1 && text.includes(w))
-      .map(w => SR_aiWiden(text, w))
-      .filter(w => !seen.has(w) && seen.add(w))
-      .sort((a, b) => b.length - a.length);
-  } finally {
-    session.destroy();
-  }
+// Returns { lines: indexes into `lines` to hide whole, words: [...] }. Only words that really
+// appear in the text are kept, since a small model can make things up.
+async function SR_aiFind({ lines, plan, extra = '' }) {
+  const prompt = `Page: ${plan.page || 'web page'}\nHide: ${plan.hide}` +
+    (extra.trim() ? `\nAlso always hide: ${extra.trim()}` : '') +
+    '\n\nLines:\n' + lines.map((l, i) => `${i + 1}: ${l}`).join('\n');
+  const r = await SR_aiAsk('find', prompt, SR_FIND_SCHEMA);
+  const text = lines.join('\n');
+  const idx = [...new Set((r.lines || []).map(n => Math.round(n) - 1))].filter(i => i >= 0 && i < lines.length);
+  const seen = new Set();
+  const words = (r.words || [])
+    .map(w => String(w).trim())
+    .filter(w => w.length > 1 && text.includes(w))
+    .map(w => SR_aiWiden(text, w))
+    .filter(w => !seen.has(w) && seen.add(w))
+    .sort((a, b) => b.length - a.length);
+  return { lines: idx, words };
 }
 
-// For the background: fails with a clear message instead of trying to download the model,
-// which only works after a click in the popup.
-async function SR_aiFindReady(text, extra) {
-  const status = await SR_aiStatus();
-  if (status !== 'available') throw new Error(`AI model not ready (${status})`);
-  return SR_aiFind(text, extra);
+// One entry point for the background and the offscreen page.
+function SR_aiRun(type, payload) {
+  if (type === 'ai-plan') return SR_aiPlan(payload);
+  if (type === 'ai-find') return SR_aiFind(payload);
+  throw new Error('Unknown request ' + type);
 }

@@ -5,8 +5,9 @@
 //  - Element rules: CSS selectors you picked, blurred or blacked out with an injected stylesheet.
 //  - Text patterns: emails, API keys and so on, blacked out with the CSS Custom Highlight API,
 //    which paints over text ranges without touching the page's DOM (so React and friends don't break).
-//  - Smart hide: Chrome's on-device AI reads the page text and returns names and sensitive words,
-//    which are then blacked out like the patterns above, everywhere they appear on the page.
+//  - Smart hide: Chrome's on-device AI first works out what kind of page this is and what on it
+//    is private, then reads the text and returns whole lines (a message) and words (a name) to
+//    black out like the patterns above, everywhere they appear on the page.
 
 (() => {
   if (window.__shareRedactor) return;
@@ -138,16 +139,24 @@
     if (!highlight || !node.isConnected) return;
     const p = node.parentElement;
     if (!p || SKIP_TAGS.has(p.localName) || p.closest('#' + UI_ID)) return;
-    if (smartOn()) aiConsider(node);
-    if (!matchers.length || node.data.length < 2) return;
     const ranges = [];
-    for (const [start, end] of matchesIn(node.data)) {
-      const r = new Range();
-      r.setStart(node, start);
-      r.setEnd(node, end);
-      highlight.add(r);
-      ranges.push(r);
+    if (smartOn()) {
+      aiConsider(node);
+      if (aiHidesBlockOf(node)) {
+        const r = new Range();
+        r.selectNodeContents(node);
+        ranges.push(r);
+      }
     }
+    if (!ranges.length && matchers.length && node.data.length >= 2) {
+      for (const [start, end] of matchesIn(node.data)) {
+        const r = new Range();
+        r.setStart(node, start);
+        r.setEnd(node, end);
+        ranges.push(r);
+      }
+    }
+    ranges.forEach(r => highlight.add(r));
     if (ranges.length) nodeRanges.set(node, ranges);
   }
 
@@ -176,6 +185,7 @@
   new MutationObserver(muts => {
     mountStyle();
     if (!active()) return;
+    blockTextCache.clear();
     for (const m of muts) {
       if (m.type === 'characterData') scanText(m.target);
       else m.addedNodes.forEach(scanTree);
@@ -186,6 +196,7 @@
   setInterval(pruneDetached, 5000);
 
   function rescan() {
+    blockTextCache.clear();
     compileMatchers();
     highlight?.clear();
     nodeRanges.clear();
@@ -212,28 +223,45 @@
     if (area !== 'local') return;
     if (changes.settings) settings = SR_mergeSettings(changes.settings.newValue);
     if (changes.sites) site = changes.sites.newValue?.[HOST] || { rules: [] };
-    apply();
+    if (changes.settings || changes.sites) apply();
+    // Your own instruction for this section changed, or the saved reading was cleared.
+    if (changes.settings || changes.aiPlans) aiCheckPlan();
   });
 
   // ---------- smart hide (AI) ----------
-  // Text goes to the extension's background in pieces of about 1,500 characters, on-screen text
-  // first. Each piece is a list of whole blocks (a paragraph, a list item, a table cell), not single
-  // text nodes: sites often split a sentence into many nodes ("<b>Bipin Rai</b>'s connection…"),
-  // and the model only recognises a name with its sentence around it. Each word that comes back
-  // is hidden everywhere on the page, including text added later. Only the top frame does this,
-  // so embedded frames don't compete for the slow model.
+  // Two steps, both run by the extension's background with Chrome's on-device model:
+  //  1. Plan: once per section of a site (linkedin.com/messaging, linkedin.com/feed…), the AI reads
+  //     a summary of the page and writes down what on it is private. Saved, so later visits skip it.
+  //     Your own instruction for the section, set in the popup, replaces the AI's.
+  //  2. Find: the page text goes in pieces of about 1,500 characters, on-screen text first, as
+  //     numbered lines. Each line is a whole block (a paragraph, a message, a table cell), since
+  //     sites split sentences into many nodes and the model needs the sentence around a name.
+  //     The AI returns lines to hide whole and words to hide everywhere on the page.
+  // Only the top frame does this, so embedded frames don't compete for the slow model.
   const pendingHl = highlight ? new Highlight() : null;
   if (pendingHl) { pendingHl.priority = 999; CSS.highlights.set(PENDING_NAME, pendingHl); }
   const PIECE_CHARS = 1500;
   const aiWords = new Set();
+  const hiddenTexts = new Set();     // text of blocks to hide whole
   const aiSent = new Set();          // block text already sent, so it's never sent twice
   const blockOfCache = new WeakMap();
+  const blockTextCache = new Map();  // cleared on every scan pass and mutation batch
   let seenData = new WeakMap();      // text node -> its text when last queued, to skip unchanged nodes
   const pendingRanges = new Map();   // text node -> its "not checked yet" cover
   let aiQueue = new Set();           // blocks waiting to be checked
   let aiBusy = false, aiTimer = 0, aiDone = 0, aiError = '';
+  let aiPlan = null, aiPlanKey = '', aiPlanning = false;
   const smartOn = () => IS_TOP && active() && settings.smart;
   const aiAllowed = () => new Set(settings.aiAllow || []);
+
+  // The part of the site this page belongs to: the host and the first two path segments, with
+  // ids (anything with a digit, or long random-looking strings) replaced by *, so every message
+  // thread or profile shares one plan.
+  function sectionKey() {
+    const segs = location.pathname.split('/').filter(Boolean).slice(0, 2)
+      .map(seg => /\d/.test(seg) || seg.length > 24 ? '*' : seg.toLowerCase());
+    return [HOST, ...segs].join('/');
+  }
 
   // The nearest ancestor that isn't laid out inline, so a bold name and the sentence around it
   // end up in the same block.
@@ -259,13 +287,24 @@
     }
   }
 
-  const blockText = block => [...ownText(block)].map(n => n.data).join('').replace(/\s+/g, ' ').trim();
+  function blockText(block) {
+    let t = blockTextCache.get(block);
+    if (t === undefined) {
+      t = [...ownText(block)].map(n => n.data).join('').replace(/\s+/g, ' ').trim();
+      blockTextCache.set(block, t);
+    }
+    return t;
+  }
+
+  const aiHidesBlockOf = node => hiddenTexts.size > 0 && /\S/.test(node.data) && hiddenTexts.has(blockText(blockOf(node)));
 
   function aiConsider(node) {
     if (seenData.get(node) === node.data || !/[\p{L}\p{N}]/u.test(node.data) || !document.body?.contains(node)) return;
     seenData.set(node, node.data);
+    if (aiPlan?.hideNothing && aiPlanKey === sectionKey()) return;
     const block = blockOf(node);
-    if (settings.smartWait && pendingHl && !pendingRanges.has(node) && !aiSent.has(blockText(block))) {
+    if (aiSent.has(blockText(block))) return;
+    if (settings.smartWait && pendingHl && !pendingRanges.has(node)) {
       const r = new Range();
       r.selectNodeContents(node);
       pendingHl.add(r);
@@ -282,15 +321,25 @@
     }
   }
 
+  // Forgets everything found on this page (but not the saved plan).
   function aiReset() {
+    clearTimeout(aiTimer);
     pendingHl?.clear();
     pendingRanges.clear();
     aiQueue.clear();
     aiSent.clear();
     seenData = new WeakMap();
-    aiWords.clear();   // turning Smart hide off shows its words again
+    aiWords.clear();
+    hiddenTexts.clear();
     aiDone = 0;
     aiError = '';
+  }
+
+  // Starts over on this page: used when the plan changes or the page moves to another section.
+  function aiRestart() {
+    aiReset();
+    rescan();
+    aiPump();
   }
 
   const onScreen = el => {
@@ -298,6 +347,71 @@
     return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   };
 
+  async function ask(type, payload) {
+    try {
+      const res = await chrome.runtime.sendMessage({ type, payload });
+      if (!res || res.error) return { error: res?.error || 'No answer from the extension' };
+      return res;
+    } catch (err) {
+      return { error: String(err?.message || err) };
+    }
+  }
+
+  // ----- step 1: plan -----
+  // What the AI needs to tell what kind of page this is. Kept short: the model is slow.
+  function pageSummary() {
+    const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+    const uniq = list => [...new Set(list.map(clean).filter(t => t && t.length < 60))];
+    return {
+      address: sectionKey(),
+      title: clean(document.title).slice(0, 120),
+      headings: uniq([...document.querySelectorAll('h1, h2, h3, [role=heading]')].map(h => h.textContent)).slice(0, 10),
+      controls: uniq([...document.querySelectorAll('nav a, [role=tab], [role=menuitem], button, [role=button]')]
+        .map(el => el.getAttribute('aria-label') || el.textContent)).slice(0, 25),
+      text: (document.body?.innerText || '').split('\n').map(clean).filter(Boolean).join('\n').slice(0, 1200),
+    };
+  }
+
+  async function savedPlan(key) {
+    const rule = (settings.aiRules || {})[key];
+    if (rule?.trim()) return { page: '', hide: rule.trim(), hideNothing: false, mine: true };
+    const { aiPlans = {} } = await chrome.storage.local.get('aiPlans');
+    return aiPlans[key] || null;
+  }
+
+  // Called when settings or saved plans change: if this section's plan changed, start over.
+  async function aiCheckPlan() {
+    if (!smartOn() || !aiPlanKey) return;
+    const next = await savedPlan(aiPlanKey);
+    if (JSON.stringify(next) === JSON.stringify(aiPlan)) return;
+    aiPlan = next;
+    aiRestart();
+  }
+
+  async function ensurePlan() {
+    const key = sectionKey();
+    if (aiPlan && aiPlanKey === key) return true;
+    aiPlanKey = key;
+    aiPlan = await savedPlan(key);
+    if (aiPlan) return true;
+    aiPlanning = true;
+    const res = await ask('ai-plan', pageSummary());
+    aiPlanning = false;
+    if (res.error) { aiError = res.error; return false; }
+    if (sectionKey() !== key) return false;   // the page moved on while the AI was reading it
+    aiPlan = res.result;
+    const { aiPlans = {} } = await chrome.storage.local.get('aiPlans');
+    aiPlans[key] = aiPlan;
+    await chrome.storage.local.set({ aiPlans });
+    return true;
+  }
+
+  // Single-page sites (LinkedIn, Gmail…) change the address without reloading.
+  setInterval(() => {
+    if (smartOn() && aiPlanKey && sectionKey() !== aiPlanKey) { aiPlan = null; aiPlanKey = ''; aiRestart(); }
+  }, 1000);
+
+  // ----- step 2: find -----
   // Waits a moment so text added in one burst goes out together.
   function aiPump() {
     if (aiBusy || !aiQueue.size || !smartOn()) return;
@@ -305,9 +419,27 @@
     aiTimer = setTimeout(aiNext, 300);
   }
 
+  function retryLater(err) {
+    aiError = err;
+    clearTimeout(aiTimer);
+    aiTimer = setTimeout(aiNext, 15000);
+  }
+
   async function aiNext() {
-    if (aiBusy || !smartOn()) return;
+    if (aiBusy || !smartOn() || !aiQueue.size) return;
+    aiBusy = true;
+    const planned = await ensurePlan();
+    aiBusy = false;
+    if (!smartOn()) return;
+    if (!planned) return aiError ? retryLater(aiError) : aiPump();
+    if (aiPlan.hideNothing) {   // nothing private here: uncover and stop
+      aiQueue.forEach(unpendBlock);
+      aiQueue.clear();
+      aiError = '';
+      return;
+    }
     // Drop blocks that are gone or whose text was already checked.
+    blockTextCache.clear();
     const ready = [];
     for (const b of aiQueue) {
       const text = b.isConnected ? blockText(b) : '';
@@ -325,33 +457,27 @@
       len += x[1].length + 1;
     }
     piece.forEach(([b, text]) => { aiQueue.delete(b); aiSent.add(text); });
+    const plan = aiPlan;
     aiBusy = true;
-    let res;
-    try {
-      res = await chrome.runtime.sendMessage({
-        type: 'ai-find',
-        text: piece.map(x => x[1]).join('\n'),
-        // Plain words from the custom list help the model know what counts; /regexes/ wouldn't.
-        extra: (settings.keywords || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('/')).join(', '),
-      });
-    } catch (err) {
-      res = { error: String(err?.message || err) };
-    }
+    const res = await ask('ai-find', {
+      lines: piece.map(x => x[1]),
+      plan: { page: plan.page, hide: plan.hide },
+      // Plain words from the custom list; /regexes/ mean nothing to the model.
+      extra: (settings.keywords || '').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('/')).join(', '),
+    });
     aiBusy = false;
-    if (!smartOn()) return;
-    if (!res || res.error) {
-      aiError = res?.error || 'No answer from the extension';
+    if (!smartOn() || plan !== aiPlan) return aiPump();   // switched off or replanned meanwhile
+    if (res.error) {
       // Put the piece back and try again later, so nothing is skipped.
       piece.forEach(([b, text]) => { aiSent.delete(text); aiQueue.add(b); });
-      clearTimeout(aiTimer);
-      aiTimer = setTimeout(aiNext, 15000);
-      return;
+      return retryLater(res.error);
     }
     aiError = '';
     aiDone++;
-    const before = aiWords.size;
-    (res.words || []).forEach(w => aiWords.add(w));
-    if (aiWords.size > before) rescan();   // hide the new words everywhere before uncovering
+    let changed = false;
+    for (const i of res.result.lines || []) if (piece[i] && !hiddenTexts.has(piece[i][1])) { hiddenTexts.add(piece[i][1]); changed = true; }
+    for (const w of res.result.words || []) if (!aiWords.has(w)) { aiWords.add(w); changed = true; }
+    if (changed) rescan();   // hide what was found everywhere before uncovering
     piece.forEach(([b]) => unpendBlock(b));
     aiPump();
   }
@@ -523,7 +649,11 @@
         host: HOST,
         textSupported: !!highlight,
         textMatches,
-        ai: { on: smartOn(), done: aiDone, waiting: aiQueue.size, busy: aiBusy, words: [...aiWords].filter(w => !aiAllowed().has(w)), error: aiError },
+        ai: {
+          on: smartOn(), done: aiDone, waiting: aiQueue.size, busy: aiBusy, error: aiError,
+          section: sectionKey(), planning: aiPlanning, plan: aiPlanKey === sectionKey() ? aiPlan : null,
+          words: [...aiWords].filter(w => !aiAllowed().has(w)), lines: hiddenTexts.size,
+        },
         curtain: !!document.getElementById(CURTAIN_ID),
         rules: site.rules.map(r => {
           let count = 0;
