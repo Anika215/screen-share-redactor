@@ -33,7 +33,3 @@ You can change the shortcuts at `chrome://extensions/shortcuts`. If you installe
 - A picked element is remembered by its position in the page. If the site's layout changes a lot, re-pick it.
 
 `extension/dev/harness.html` is a test page that runs the content script without installing the extension (serve the `extension` folder over http and open it).
-
-## redactor.html (browser version)
-
-An earlier take that works without installing anything. Open it in Chrome, pick a window to capture, draw boxes over it, then share that tab in Meet or that browser window in Zoom. It's useful when you only want to share one window. Includes a demo source for trying it out.
