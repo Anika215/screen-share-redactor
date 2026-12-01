@@ -13,13 +13,16 @@ const SR_AI_LANG = {
 };
 
 // Bump when the instructions change, so answers cached under the old ones aren't reused.
-const SR_AI_VERSION = 3;
+const SR_AI_VERSION = 4;
 
 const SR_AI_GOAL = `Someone is showing a website on a shared screen to demo the product or its features.
 The product itself must stay visible: its layout, menus, buttons, tabs, headings, field labels,
 feature names, statuses and public content. Private data that happens to be on screen must be
 hidden: who the person talks to, what they or others wrote privately, their customers and
-contacts, and their business figures. What counts as private depends on the page.`;
+contacts, their business figures, and their account details (their own name and username,
+email addresses, phone numbers, keys, tokens, key fingerprints, account IDs, and the names they
+gave their devices, keys or projects). The name of the site or product itself always stays
+visible, even where it is part of a username. What counts as private depends on the page.`;
 
 // ---------- step 1: plan ----------
 const SR_PLAN_SYSTEM = `${SR_AI_GOAL}
@@ -42,6 +45,8 @@ const SR_PLAN_EXAMPLES = [
   { role: 'assistant', content: '{"page":"LinkedIn notifications","hide":"Hide the names of people. Keep company names, job titles and the notification text.","hideNothing":false}' },
   { role: 'user', content: 'Address: app.dealdesk.io/accounts/*\nTitle: Accounts - DealDesk\nHeadings: Accounts | Pipeline | Contacts\nControls: New account, Filter, Export, Owner, Stage\nText:\nNorthwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\nContoso Ltd | Stage: Closed won | $120,000 | Owner: Raj Patel' },
   { role: 'assistant', content: '{"page":"CRM list of customer accounts","hide":"Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.","hideNothing":false}' },
+  { role: 'user', content: 'Address: github.com/settings/keys\nTitle: SSH and GPG keys\nHeadings: SSH keys | Authentication keys | GPG keys\nControls: New SSH key, Delete, New GPG key, Public profile, Account, Emails, Sessions\nText:\nJordan Rivera (jrivera-dev)\nYour personal account\nWork laptop\nSHA256:3fQk9LmZpX2vR8sTt1YwQ0aBcD4eF6gH7iJ8kL9mN0o\nAdded on Feb 2, 2026\nCheck out our guide to connecting to GitHub using SSH keys' },
+  { role: 'assistant', content: '{"page":"GitHub account settings: SSH keys","hide":"Hide the account owner\'s name and username, the names given to keys, and key fingerprints. Keep the site name GitHub, menus, headings, buttons, dates and help text.","hideNothing":false}' },
 ];
 
 const SR_PLAN_SCHEMA = {
@@ -57,7 +62,9 @@ You get what the page is, what to hide on it, and its text as numbered lines. Fo
 "Hide" instruction exactly, nothing more:
 - lines: numbers of lines whose whole text is private (for example the text of a message).
 - words: names or phrases to hide inside lines that otherwise stay visible. Copy them exactly.
-Never hide menus, buttons, headings, labels or anything the instruction says to keep.`;
+Never hide menus, buttons, headings, labels, the site's own name or anything the instruction
+says to keep. A word you return is hidden everywhere on the page, so never return a word that
+also appears in text that must stay visible.`;
 
 const SR_FIND_EXAMPLES = [
   { role: 'user', content: 'Page: private messages\nHide: Hide the names of people in conversations and the full text of every message. Keep the menus and buttons.\n\nLines:\n1: Messaging\n2: Sara Ahmed\n3: Sara: Can you send me the contract by Friday?\n4: You: Sure, I will share it tomorrow.\n5: Write a message…\n6: Send' },
@@ -66,6 +73,8 @@ const SR_FIND_EXAMPLES = [
   { role: 'assistant', content: '{"lines":[],"words":["Priya Nair","Tom Lee"]}' },
   { role: 'user', content: 'Page: CRM list of customer accounts\nHide: Hide customer company names, contact and owner names, and deal amounts. Keep column names, stages and menus.\n\nLines:\n1: Accounts\n2: Northwind Traders | Stage: Negotiation | $48,000 | Owner: Dana Lee\n3: New account' },
   { role: 'assistant', content: '{"lines":[],"words":["Northwind Traders","$48,000","Dana Lee"]}' },
+  { role: 'user', content: 'Page: GitHub account settings: SSH keys\nHide: Hide the account owner\'s name and username, the names given to keys, and key fingerprints. Keep the site name GitHub, menus, headings, buttons, dates and help text.\n\nLines:\n1: SSH keys\n2: Jordan Rivera (jrivera-dev)\n3: Your personal account\n4: Work laptop\n5: SHA256:3fQk9LmZpX2vR8sTt1YwQ0aBcD4eF6gH7iJ8kL9mN0o\n6: Added on Feb 2, 2026\n7: Check out our guide to connecting to GitHub using SSH keys\n8: Delete' },
+  { role: 'assistant', content: '{"lines":[2,4,5],"words":[]}' },
 ];
 
 const SR_FIND_SCHEMA = {

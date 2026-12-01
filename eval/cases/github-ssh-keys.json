@@ -1,0 +1,43 @@
+{
+  "id": "github-ssh-keys",
+  "kind": "account settings",
+  "note": "Modeled on a real GitHub SSH keys page, with made-up names, labels and fingerprints. Prompt v3 hid the owner's name and username but missed key names and fingerprints, and hid the word GitHub in the help link. The profile photos are images, which Smart hide can't read: they need the picker.",
+  "summary": {
+    "address": "github.com/settings/keys",
+    "title": "SSH and GPG keys",
+    "headings": ["SSH keys", "Authentication keys", "GPG keys", "Vigilant mode"],
+    "controls": ["New SSH key", "Delete", "New GPG key", "Public profile", "Account", "Appearance", "Accessibility", "Notifications", "Billing and licensing", "Emails", "Password and authentication", "Sessions", "SSH and GPG keys", "Credentials", "Organizations", "Repositories"],
+    "text": "Sam Okafor (sokafor-gh)\nYour personal account\nPersonal\nSHA256:k2Rv8XbQe1mWt9LsZp4NcY7uHd3AfJ0gTo6iBn5yVwE\nAdded on Jan 19, 2026\nLast used within the last 6 months — Read/write\nNorthbeam MacBook\nSHA256:7TpLq0zXc4Fv1Ns8RdWk2Hj9Ym3Ga6Be5Uo0Ir7Kt2Q\nAdded on Mar 3, 2026\nLast used within the last week — Read/write"
+  },
+  "expectedPlan": {
+    "hideNothing": false,
+    "mustMention": ["name", "username", "key names", "fingerprints"]
+  },
+  "lines": [
+    "Settings",
+    "Sam Okafor (sokafor-gh)",
+    "Your personal account",
+    "SSH keys",
+    "This is a list of SSH keys associated with your account. Remove any keys that you do not recognize.",
+    "Authentication keys",
+    "Personal",
+    "SHA256:k2Rv8XbQe1mWt9LsZp4NcY7uHd3AfJ0gTo6iBn5yVwE",
+    "Added on Jan 19, 2026",
+    "Last used within the last 6 months — Read/write",
+    "Northbeam MacBook",
+    "SHA256:7TpLq0zXc4Fv1Ns8RdWk2Hj9Ym3Ga6Be5Uo0Ir7Kt2Q",
+    "Added on Mar 3, 2026",
+    "Last used within the last week — Read/write",
+    "Check out our guide to connecting to GitHub using SSH keys or troubleshoot common SSH problems.",
+    "GPG keys",
+    "There are no GPG keys associated with your account.",
+    "Delete"
+  ],
+  "expected": {
+    "lineNumbers": "1-based, as the model sees them",
+    "hideLines": [2, 7, 8, 11, 12],
+    "mustKeepVisible": ["GitHub", "SSH keys", "Authentication keys", "Added on", "Delete", "Settings"],
+    "optional": [9, 10, 13, 14]
+  },
+  "outOfScope": ["Profile photos (images): hide with the picker"]
+}

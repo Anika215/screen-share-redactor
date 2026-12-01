@@ -209,6 +209,17 @@
   let aiPlan = null, aiPlanKey = '', aiPlanning = false;
   const smartOn = () => IS_TOP && active() && settings.smart;
   const aiAllowed = () => new Set(settings.aiAllow || []);
+  // The site's own name ("GitHub" on github.com) must never be hidden: a word the AI returns is
+  // hidden everywhere, and hiding the product's name defeats the demo. Names come from the
+  // address (minus www, app and the like, and the ending) and the site's own name tags.
+  const squash = s => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const siteNames = new Set([
+    ...location.hostname.split('.').slice(0, -1)
+      .filter(l => !/^(www\d*|app|apps|my|web|mail|portal|dashboard|console|admin|m|co|com|org|net)$/.test(l)),
+    ...[...document.querySelectorAll('meta[property="og:site_name"], meta[name="application-name"]')]
+      .map(m => m.content),
+  ].map(squash).filter(n => n.length > 1));
+  const isSiteName = w => siteNames.has(squash(w));
 
   // The part of the site this page belongs to: the host and the first two path segments, with
   // ids (anything with a digit, or long random-looking strings) replaced by *, so every message
@@ -430,7 +441,7 @@
     aiDone++;
     let changed = false;
     for (const i of res.result.lines || []) if (piece[i] && !hiddenTexts.has(piece[i][1])) { hiddenTexts.add(piece[i][1]); changed = true; }
-    for (const w of res.result.words || []) if (!aiWords.has(w)) { aiWords.add(w); changed = true; }
+    for (const w of res.result.words || []) if (!aiWords.has(w) && !isSiteName(w)) { aiWords.add(w); changed = true; }
     if (changed) rescan();   // hide what was found everywhere before uncovering
     piece.forEach(([b]) => unpendBlock(b));
     aiPump();
