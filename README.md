@@ -21,13 +21,13 @@ Tabs that were already open start working the first time you use the extension o
 
 ### Use
 
-- **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥⇧R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site.
+- **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site.
 - **Hide text automatically:** API keys and tokens, emails and card numbers are blacked out on every site by default. Phone numbers, IP addresses and your own words or `/regexes/` can be turned on in the popup.
 - **Blur or solid:** each hidden element can be blurred (light, medium or strong) or solid black. Matching text is always solid black.
-- **Curtain:** ⌥⇧B blacks out the whole page right away. Press it again to lift it.
+- **Curtain:** ⌥B blacks out the whole page right away. Press it again to lift it.
 - **Turn off:** per site with the switch at the top of the popup, or everywhere with the switch at the bottom.
 
-You can change the shortcuts at `chrome://extensions/shortcuts`.
+You can change the shortcuts at `chrome://extensions/shortcuts`. If you installed an earlier version, Chrome keeps the old shortcuts: remove the extension and load it again, or set them on that page.
 
 ### Limits
 
@@ -59,10 +59,10 @@ Redactor has no Dock icon. Look for its icon in the menu bar.
 
 | Keys | Action |
 | --- | --- |
-| ⌃⌥⌘N | New box under the mouse |
-| ⌃⌥⌘E | Edit or lock boxes (locked boxes let clicks through) |
-| ⌃⌥⌘H | Hide or show all boxes |
-| ⌃⌥⌘B | Curtain: black out every screen right away |
+| ⌃⌥N | New box under the mouse |
+| ⌃⌥E | Edit or lock boxes (locked boxes let clicks through) |
+| ⌃⌥H | Hide or show all boxes |
+| ⌃⌥B | Curtain: black out every screen right away |
 
 In edit mode, drag a box to move it, drag its edges to resize it, click the red × to remove it, and right-click it to switch between **Blur** and **Solid black** or to duplicate it. The menu bar menu sets the blur strength and the default style, and saves or loads presets of box layouts.
 

@@ -229,7 +229,7 @@ final class CurtainPanel: NSPanel {
         backgroundColor = .black
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
-        let label = NSTextField(labelWithString: "Be right back  ·  ⌃⌥⌘B to return")
+        let label = NSTextField(labelWithString: "Be right back  ·  ⌃⌥B to return")
         label.font = .systemFont(ofSize: 28, weight: .medium)
         label.textColor = NSColor(white: 0.4, alpha: 1)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -304,10 +304,10 @@ final class Redactor: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         item("\(boxes.count) box\(boxes.count == 1 ? "" : "es")" + (hidden ? " (hidden)" : ""), nil).isEnabled = false
         menu.addItem(.separator())
-        item("New box", #selector(menuNewBox), "⌃⌥⌘N")
-        item("Edit boxes", #selector(menuToggleEdit), "⌃⌥⌘E", on: editing)
-        item("Hide all boxes", #selector(menuToggleHidden), "⌃⌥⌘H", on: hidden)
-        item("Curtain (black out everything)", #selector(menuCurtain), "⌃⌥⌘B", on: !curtains.isEmpty)
+        item("New box", #selector(menuNewBox), "⌃⌥N")
+        item("Edit boxes", #selector(menuToggleEdit), "⌃⌥E", on: editing)
+        item("Hide all boxes", #selector(menuToggleHidden), "⌃⌥H", on: hidden)
+        item("Curtain (black out everything)", #selector(menuCurtain), "⌃⌥B", on: !curtains.isEmpty)
         menu.addItem(.separator())
 
         submenu("New boxes are") { m in
@@ -471,11 +471,11 @@ final class Redactor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let a = NSAlert()
         a.messageText = "How to use Redactor"
         a.informativeText = """
-        1. Press ⌃⌥⌘N to drop a box under your mouse. Drag it over anything sensitive, drag its edges to resize it, and click the red × to remove it. Right-click a box to switch it between blur and solid black.
-        2. Press ⌃⌥⌘E to lock the boxes. Locked boxes let clicks pass through, so you can use your app normally.
+        1. Press ⌃⌥N to drop a box under your mouse. Drag it over anything sensitive, drag its edges to resize it, and click the red × to remove it. Right-click a box to switch it between blur and solid black.
+        2. Press ⌃⌥E to lock the boxes. Locked boxes let clicks pass through, so you can use your app normally.
         3. In Zoom or Meet, share your ENTIRE SCREEN. If you share just one window, the boxes are not part of what gets sent.
 
-        ⌃⌥⌘H hides or shows all boxes. ⌃⌥⌘B blacks out everything right away.
+        ⌃⌥H hides or shows all boxes. ⌃⌥B blacks out everything right away.
         Blur can leave large text partly readable. Use solid black for passwords and keys.
         Boxes stay where you put them on the screen: if the content under one scrolls or moves, the box does not follow it.
         """
@@ -491,7 +491,7 @@ final class Redactor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-// MARK: - Global hotkeys (⌃⌥⌘ + key). Carbon hotkeys need no Accessibility permission.
+// MARK: - Global hotkeys (⌃⌥ + key). Carbon hotkeys need no Accessibility permission.
 
 enum HotKeys {
     nonisolated(unsafe) static var handlers: [UInt32: () -> Void] = [:]
@@ -512,7 +512,7 @@ enum HotKeys {
         handlers[id] = handler
         var ref: EventHotKeyRef?
         let hkID = EventHotKeyID(signature: OSType(0x5244_4354), id: id)   // 'RDCT'
-        RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | cmdKey), hkID, GetApplicationEventTarget(), 0, &ref)
+        RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey), hkID, GetApplicationEventTarget(), 0, &ref)
     }
 }
 

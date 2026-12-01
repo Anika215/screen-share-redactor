@@ -22,11 +22,11 @@
   ],
   "commands": {
     "toggle-picker": {
-      "suggested_key": { "default": "Alt+Shift+R" },
+      "suggested_key": { "default": "Alt+R" },
       "description": "Pick elements to hide"
     },
     "toggle-curtain": {
-      "suggested_key": { "default": "Alt+Shift+B" },
+      "suggested_key": { "default": "Alt+B" },
       "description": "Black out the whole page"
     }
   }
