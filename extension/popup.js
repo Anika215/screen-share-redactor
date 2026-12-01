@@ -27,6 +27,7 @@ function render(status) {
   const list = $('#rules');
   list.replaceChildren();
   const rules = siteData().rules;
+  $('#clearAll').hidden = !rules.length;
   if (!rules.length) {
     const li = document.createElement('li');
     li.className = 'empty';
@@ -92,6 +93,22 @@ let kwTimer;
 $('#keywords').oninput = e => {
   clearTimeout(kwTimer);
   kwTimer = setTimeout(() => { settings.keywords = e.target.value; saveSettings().then(refresh); }, 300);
+};
+// Clear all takes two clicks so one stray click can't wipe the list.
+let clearTimer;
+$('#clearAll').onclick = e => {
+  const b = e.currentTarget;
+  if (!b.classList.contains('danger')) {
+    b.classList.add('danger');
+    b.textContent = `Clear ${siteData().rules.length}?`;
+    clearTimer = setTimeout(() => { b.classList.remove('danger'); b.textContent = 'Clear all'; }, 3000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  b.classList.remove('danger');
+  b.textContent = 'Clear all';
+  siteData().rules = [];
+  saveSites().then(refresh);
 };
 $('#shortcuts').onclick = e => { e.preventDefault(); chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }); };
 

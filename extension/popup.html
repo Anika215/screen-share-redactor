@@ -36,6 +36,10 @@
   li .count { color: var(--muted); font-size: 11px; min-width: 18px; text-align: right; }
   li .count.zero { color: var(--accent); }
   li button { padding: 2px 6px; font-size: 11px; }
+  .row.head { margin: 0 0 8px; }
+  .row.head h2 { margin: 0; }
+  button.small { padding: 2px 8px; font-size: 11px; }
+  button.danger { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
   .empty { color: var(--muted); font-size: 12px; }
   label.check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; }
@@ -67,7 +71,10 @@
 </section>
 
 <section>
-  <h2>Hidden on this site</h2>
+  <div class="row head">
+    <h2 class="grow">Hidden on this site</h2>
+    <button id="clearAll" class="small" hidden>Clear all</button>
+  </div>
   <ul id="rules"></ul>
   <div class="row" style="margin-top:8px">
     <span class="grow">New picks</span>
