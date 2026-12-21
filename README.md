@@ -1,35 +1,49 @@
-# Screen Share Redactor
+# Share Redactor
 
-Blur or black out parts of web pages while you share it on Zoom or Google Meet, so you can demo what you built without showing private data.
+A Chrome extension that hides private parts of a web page while you share your screen on Zoom or Google Meet, so you can demo what you built without showing real names, numbers or keys.
 
-## Share Redactor (Chrome extension)
+The hiding happens inside the page, so it works whether you share a tab, a window or your whole screen. Hidden parts stay hidden when you scroll or the page loads new content.
 
-Hides parts of web pages from inside the page itself, so the redaction is part of whatever you share: a Meet tab, a Zoom window share, or the whole screen. Hidden parts stay hidden as the page scrolls, re-renders or loads new content.
+## Install
 
-### Install
+1. On this page, click **Code**, then **Download ZIP**, and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension` folder.
+4. Pin Share Redactor from the puzzle-piece menu.
 
-1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and choose the `extension` folder.
-3. Pin Share Redactor from the puzzle-piece menu so its icon is easy to reach.
+## Use
 
-Tabs that were already open start working the first time you use the extension on them.
+| To do this | Do this |
+|---|---|
+| Hide something | Press ⌥R (Alt+R on Windows), then click it |
+| Hide a whole column or every matching row | Shift-click it |
+| Select a bigger or smaller area | Press ↑ or ↓ while picking |
+| Show it again | Click it again while picking |
+| Finish picking | Press Esc |
+| Black out the whole page right away | Press ⌥B (Alt+B on Windows). Press again to lift it |
+| Turn it off | Use the switch at the top of the popup for this site, or at the bottom for every site |
 
-### Use
+Your picks are saved per site. **Clear all** in the popup removes them. You can choose blur or solid black in the popup, and change the shortcuts at `chrome://extensions/shortcuts`.
 
-- **Hide elements:** click the toolbar icon, then **Pick elements to hide** (or press ⌥R). Click anything on the page to hide it. Shift-click to hide the same spot in every row or card, for example a whole column of emails. Press ↑ or ↓ to select a bigger or smaller element, click a hidden element to show it again, and press Esc when you're done. Rules are saved per site. To show everything on a site again, click **Clear all** in the popup, then click it again to confirm. **Clear all sites** at the bottom of the popup does the same for every site.
-- **Blur or solid:** each hidden element can be blurred or solid black. Text hidden by Smart hide is always solid black.
-- **Smart hide with AI:** for demoing a product without showing private data. Turn on **Smart hide** in the popup and Chrome's built-in AI (Gemini Nano) first reads each part of a site to work out what kind of page it is and what on it is private (a public feed: nothing; private messages: names and message text; a CRM: customer names and deal amounts), then hides exactly that, as whole lines or single words. The popup shows what it decided for the page you're on; type your own instruction there to correct it, or click **Read page again**. Click a hidden word in the popup to always show it. It runs on your computer, needs no API key, and needs Chrome 138 or later on a desktop that can run the model (check `chrome://on-device-internals`). It's slow on some computers (several seconds per piece of text), so text on screen is checked first; turn on **Cover new text until it's checked** if nothing may show before it's checked. Only the main page is checked, not embedded frames.
-- **Curtain:** ⌥B blacks out the whole page right away. Press it again to lift it.
-- **Turn off:** per site with the switch at the top of the popup, or everywhere with the switch at the bottom.
+## Smart hide (optional, uses AI)
 
-You can change the shortcuts at `chrome://extensions/shortcuts`. If you installed an earlier version, Chrome keeps the old shortcuts: remove the extension and load it again, or set them on that page.
+Turn on **Smart hide** in the popup. Chrome's built-in AI, Gemini Nano, works out what kind of page you're on, decides what's private there, and blacks it out. In a CRM, that could be customer names and deal amounts. On a public feed, it could be nothing.
 
-### Limits
+- **It runs on your computer.** No API key, and page text isn't sent to a cloud model.
+- **You can correct it.** Type what to hide in the popup, or click a hidden word in the popup to always show it.
+- **It can be slow.** Turn on **Cover new text until it's checked** if nothing should appear before the AI has looked at it.
+- **It needs Chrome 138 or later** on a desktop that can run the model. Check at `chrome://on-device-internals`. Everything else works without it.
 
-- Web pages only. Chrome's own pages (`chrome://`, the Web Store) can't be changed by extensions.
-- You see the redaction on your own screen too.
-- A word Smart hide found is only hidden where it sits in one piece of text. If a page splits it across styled pieces (for example a name half in bold), that spot can be missed, so hide that element with the picker instead.
-- Text inside `<canvas>`, images, or closed shadow DOM isn't detected. Hide those elements with the picker.
-- A picked element is remembered by its position in the page. If the site's layout changes a lot, re-pick it.
+## Limits
 
-`extension/dev/harness.html` is a test page that runs the content script without installing the extension (serve the `extension` folder over http and open it).
+**Smart hide can miss things. Always check your screen before you share.**
+
+- It works on web pages only, not other apps, `chrome://` pages or the Chrome Web Store.
+- Smart hide can't read images, `<canvas>`, closed shadow DOM or embedded frames. Hide those with the picker.
+- It can miss a word that's split across styles, such as a name that's half bold.
+- Picks are remembered by their position on the page. If a site changes its layout, pick them again.
+- You'll see the redaction on your own screen too.
+
+## Development
+
+`extension/dev/harness.html` runs the content script without installing the extension. Serve the `extension` folder over HTTP and open it.
